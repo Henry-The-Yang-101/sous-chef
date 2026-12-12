@@ -113,7 +113,7 @@ namespace SousChef.Plugin.Actions
                 if (navigation.NativeTeleportInProgress(chef)) return;
                 ObserveDeliveries();
                 ObserveHandsRecovery();
-                if (!Coordinated && !child.Run.Running && navigation.Action.State == "idle") handoffThrows.Tick(chef);
+                if ((!Coordinated || request.Action == "prepare_near_player") && !child.Run.Running && navigation.Action.State == "idle") handoffThrows.Tick(chef);
                 if (childStarted)
                 {
                     if (ReconcileHands()) return;

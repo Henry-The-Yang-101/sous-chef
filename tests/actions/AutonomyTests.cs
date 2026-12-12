@@ -9,6 +9,7 @@ internal static partial class Program
     private static void AutonomousOrders()
     {
         DirectedServingRoutes();
+        DividedKitchen();
         LatePreparationBase();
         var w = new World();
         var plate = AssemblyPlate(w, w.Delivery());
@@ -154,5 +155,48 @@ internal static partial class Program
                     "a newly discovered base takes additions before plating");
         });
         Check(additions == 2 && w.Tasks.Run.State == "succeeded", "preparation bases discovered mid-order reach the final plate");
+    }
+
+    private static void DividedKitchen()
+    {
+        var w = new World();
+        var plate = AssemblyPlate(w, w.Delivery());
+        var source = w.Delivery();
+        var root = AssemblyRawPrefab(w, "sample");
+        source.Add(new Pickup());
+        source.Add(new PickupItemSpawner { m_itemPrefab = root });
+        AssemblyJob(w, new[] { plate }, new GameObject[0], Leaf("sample"));
+        var first = new KitchenAccess { Player = 1 };
+        var second = new KitchenAccess { Player = 2, Peer = first };
+        first.Peer = second;
+        var floor = w.Chef.GroundCollider;
+        var remote = new GameObject("second support").Add(new BoxCollider());
+        first.UpdateRoutes(floor, new[] { source }, false, 1);
+        Check(!first.Divided, "missing peer observations do not prove a divided kitchen");
+        second.UpdateRoutes(remote, new[] { w.Target }, false, 1);
+        Check(first.Divided && second.Divided && !first.HasBoard && second.HasBoard, "positive access identifies disjoint stations");
+        w.Tasks.Coordinated = true;
+        w.Tasks.Area = first;
+        var orders = AssemblyOrders.Observe();
+        var delivery = w.Tasks.Choices(w.Chef, orders, new HashSet<string>(), false).Single(job => job.Support != null);
+        Check(delivery.Request.Player == 2 && delivery.Request.Items.Single().Preparation == "raw" &&
+            delivery.Key != orders[0].Id, "raw food travels to the chef with the board");
+        var portion = SpawnAssemblyIngredient(w, root);
+        w.Target.GetComponent<ServerAttachStation>().Item = portion;
+        Check(!w.Tasks.Choices(w.Chef, orders, new HashSet<string>(), false).Any(job => job.Support != null),
+            "an existing portion blocks another fetch");
+        w.Tasks.Area = second;
+        delivery = w.Tasks.Choices(w.Chef, orders, new HashSet<string>(), false).Single(job => job.Support != null);
+        Check(delivery.Request.Player == 1 && delivery.Request.Items.Single().Preparation == "chopped" && delivery.Target == w.Target,
+            "the board chef prepares and returns the observed portion");
+        first.UpdateRoutes(floor, new[] { w.Target, source }, true, 2);
+        Check(!first.Divided && !w.Tasks.Choices(w.Chef, orders, new HashSet<string>(), false).Any(job => job.Support != null),
+            "shared stations retire a temporary division");
+        first.UpdateRoutes(floor, new[] { source }, false, 3);
+        Check(!first.Divided, "a partial search keeps recent access evidence");
+        first.UpdateRoutes(floor, new[] { source }, false, 7);
+        Check(first.Divided, "stale access evidence ages out as platforms move");
+        second.Clear();
+        Check(!first.Divided, "losing the teammate invalidates split planning");
     }
 }

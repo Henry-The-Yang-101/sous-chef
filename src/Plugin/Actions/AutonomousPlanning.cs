@@ -11,7 +11,8 @@ namespace SousChef.Plugin.Actions
     {
         public TaskRequest Request;
         public WorkOffer Offer;
-        public string Key { get { return Request.Assembly == null ? Request.Action : Request.Assembly.Order; } }
+        public AssemblyOrder Support;
+        public string Key { get { return Support != null ? "prep_" + Support.Id : Request.Assembly == null ? Request.Action : Request.Assembly.Order; } }
         public GameObject Target;
     }
 
@@ -105,6 +106,8 @@ namespace SousChef.Plugin.Actions
             SelectAssemblyWorkspace();
             var next = SelectAssemblyWork();
             if (next == null || next.Utility == "wash_plate" || next.Storage) return null;
+            if (Area != null && Area.Divided && (next.Operation == "dispense_component" && !Area.OwnSide(next.Source) &&
+                Area.Peer.OwnSide(next.Source) || next.Stage.Processing && !Area.HasProcessor(next.Stage) && Area.Peer.HasProcessor(next.Stage))) return null;
             var target = next.Destination;
             if (next.Operation == "pick_component")
             {
@@ -179,6 +182,8 @@ namespace SousChef.Plugin.Actions
                     if (assigned.Contains(order.Id) || covered.Contains(order.Id) || Partners != null && Partners.Covers(order.Id)) continue;
                     var choice = QuoteOrder(order);
                     if (choice != null) choices.Add(choice);
+                    var relay = Relay(order);
+                    if (relay != null) choices.Add(relay);
                 }
                 return choices;
             }

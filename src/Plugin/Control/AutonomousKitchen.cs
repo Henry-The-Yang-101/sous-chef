@@ -50,11 +50,15 @@ namespace SousChef.Plugin.Control
                 primary = control;
                 if (pair) Add(new ChefControl(PlayerInputLookup.Player.One));
                 Add(primary);
+                if (pair)
+                    foreach (var cook in cooks) cook.Planner.Area.Peer = cooks.Find(peer => peer != cook).Planner.Area;
             }
             private void Add(ChefControl control)
             {
                 control.team = this;
-                cooks.Add(new Cook { Control = control, Planner = NewTask(control, control.interactions) });
+                var planner = NewTask(control, control.interactions);
+                planner.Area = new KitchenAccess { Player = control.PlayerNumber };
+                cooks.Add(new Cook { Control = control, Planner = planner });
             }
             private TaskActions NewTask(ChefControl control, InteractionActions child)
             {
@@ -101,7 +105,7 @@ namespace SousChef.Plugin.Control
                     var destination = control.tasks.IntendedTarget;
                     agents.Add(Json.Object("player", control.PlayerNumber, "reason", control.unavailable,
                         "claimed", control.lease.Owner(control.Now) != 0, "suspended", control.suspendedAt >= 0,
-                        "position", target == null ? null : Values.Vector(target.transform.position),
+                        "access", cook.Planner.Area.Describe(), "position", target == null ? null : Values.Vector(target.transform.position),
                         "held", item == null ? null : item.name, "heldId", item == null ? null : (object)item.GetInstanceID(),
                         "target", destination == null ? null : destination.name, "targetId", destination == null ? null : (object)destination.GetInstanceID(),
                         "makingSpace", control.makingSpace, "job", cook.Choice == null ? null : cook.Choice.Key, "action", cook.Choice == null ? null : control.tasks.Describe(),
@@ -116,7 +120,7 @@ namespace SousChef.Plugin.Control
                 if (gate.InRound && gate.Role == "host" && (primary.flow != gate.Flow || !primary.localRound))
                 {
                     stopped = false; events.Clear(); sequence = 0; elapsed = nextPlan = nextPass = 0; error = null;
-                    foreach (var cook in cooks) { cook.RetryAfter.Clear(); cook.Choice = null; cook.Planner.Reset("new_round"); }
+                    foreach (var cook in cooks) { cook.RetryAfter.Clear(); cook.Choice = null; cook.Planner.Reset("new_round"); cook.Planner.Area.Clear(); }
                 }
                 foreach (var cook in cooks) cook.Control.Tick(gate);
                 if (stopped) return;
@@ -207,6 +211,9 @@ namespace SousChef.Plugin.Control
             {
                 ResolveTraffic();
                 var orders = AssemblyOrders.Observe();
+                if (cooks.Count > 1)
+                    foreach (var cook in cooks)
+                        cook.Planner.Area.Observe(cook.Control.unavailable == null ? cook.Control.target : null, cook.Control.navigation);
                 partners.Observe(primary.localTeammates.FindAll(player => !cooks.Exists(cook => cook.Control.target == player)), orders);
                 var taken = new HashSet<string>();
                 foreach (var cook in cooks)
@@ -224,6 +231,11 @@ namespace SousChef.Plugin.Control
                         Record(cook, task.Run.State, task.Run.Reason);
                         if (task.Run.State != "succeeded") cook.RetryAfter[cook.Choice.Key] = elapsed + 2;
                         cook.Choice = null;
+                    }
+                    else if (cook.Choice.Support != null && !cook.Choice.Support.Live && task.CanReassign)
+                    {
+                        Yield(cook, "support_ticket_expired");
+                        continue;
                     }
                     else if (partners.Covers(cook.Choice.Key) && task.CanReassign && !task.ProtectingBatch())
                     {
@@ -289,6 +301,7 @@ namespace SousChef.Plugin.Control
                 if (!control.HoldSeat()) return false;
                 control.interactions = new InteractionActions(control.navigation, control.Buttons, control.FinishInteraction);
                 control.tasks = NewTask(control, control.interactions);
+                control.tasks.Area = cook.Planner.Area;
                 control.lastWasTask = true;
                 cook.Choice = choice;
                 string reason = control.tasks.Start(control.target, owner, new ControlCommand {

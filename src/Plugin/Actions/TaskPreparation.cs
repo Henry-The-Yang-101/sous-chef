@@ -54,6 +54,7 @@ namespace SousChef.Plugin.Actions
             GameObject cargo = ActionObservations.Held(chef);
             foreach (LogisticsItem entry in inventory.Items)
             {
+                if (entry.Supply && Area != null && Area.Divided && !Area.OwnSide(entry.Source) && Area.Peer.OwnSide(entry.Source)) continue;
                 if (!entry.Supply && (PreviouslyDelivered(entry.Item) || preparation != null && preparation.Reserved(entry.Item))) continue;
                 bool match = utensil ? plate ? entry.CleanPlate : entry.Empty && entry.UtensilType == utensilType :
                     ids.Count == 0 ? LogisticsInventory.IngredientMatches(entry, selector) : ids.Contains(entry.IngredientId);
