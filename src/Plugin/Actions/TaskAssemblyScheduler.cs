@@ -49,7 +49,7 @@ namespace SousChef.Plugin.Actions
             {
                 if (AssemblyDeferred(item) || !VesselFor(stage, item) || TaskNative.Burnt(item)) continue;
                 var entry = AssemblyEntry(item); var contents = stage.Mixing ? RecipeProof.MixingInputs(item) : RecipeProof.Composition(item);
-                if (entry == null || !AssemblyObtainable(entry, "move_item", probeUnknown) || !RecipeProof.Subset(contents, stage.Inputs)) continue;
+                if (entry == null || !Obtainable(entry, "move_item", probeUnknown) || !RecipeProof.Subset(contents, stage.Inputs)) continue;
                 int count = RecipeProof.Parts(contents).Count;
                 // Do not reserve the only empty bowl for an oven dependency
                 // whose mixture still needs that bowl at the mixer.
@@ -162,23 +162,30 @@ namespace SousChef.Plugin.Actions
             // spending the next ready batch's spoil window freeing our hands.
             return StoreAssemblyCargo(held);
         }
+        private static bool EmptyCookware(GameObject item)
+        {
+            return item != null && item.GetComponent<ServerIngredientContainer>() != null && LogisticsInventory.Empty(item) &&
+                item.GetComponent<ServerPlate>() == null && item.GetComponent<PreparationContainer>() == null;
+        }
+        // Returning emptied cookware frees counter space and makes a processor
+        // available to the next recipe, even if the current job is now delivery.
+        private GameObject ReturnStation(GameObject held, IEnumerable<GameObject> candidates, Predicate<GameObject> excluded)
+        {
+            if (!EmptyCookware(held)) return null;
+            GameObject station = null; float cost = Single.MaxValue;
+            foreach (var target in candidates)
+            {
+                if (!TaskNative.Equipment(target) || excluded(target) || ActionObservations.Occupant(target) != null || !CanDeliver(held, target)) continue;
+                float distance = AssemblyApproachCost(target, held, true);
+                if (distance < cost) { cost = distance; station = target; }
+            }
+            return station;
+        }
         private AssemblyJob StoreAssemblyCargo(GameObject held)
         {
-            if (held != null && held.GetComponent<ServerIngredientContainer>() != null && LogisticsInventory.Empty(held) &&
-                held.GetComponent<ServerPlate>() == null && held.GetComponent<PreparationContainer>() == null)
-            {
-                // Empty cookware can go back on a compatible appliance. This
-                // keeps boards/counters free for raw preparation and hot food.
-                GameObject station = null; float cost = Single.MaxValue;
-                foreach (var target in assembly.Equipment)
-                {
-                    if (!TaskNative.Equipment(target) || AssemblyDeferred(target) || ActionObservations.Occupant(target) != null || !CanDeliver(held, target)) continue;
-                    float distance = AssemblyApproachCost(target, held, true);
-                    if (distance < cost) { cost = distance; station = target; }
-                }
-                if (station != null) return new AssemblyJob { Stage = assembly.Root, Source = held,
-                    Destination = station, Operation = "place_at", Storage = true };
-            }
+            var station = ReturnStation(held, assembly.Equipment, AssemblyDeferred);
+            if (station != null) return new AssemblyJob { Stage = assembly.Root, Source = held,
+                Destination = station, Operation = "place_at", Storage = true };
             var counter = AssemblyParking(held, true);
             return counter == null ? null : new AssemblyJob { Stage = assembly.Root, Source = held,
                 Destination = counter, Operation = "place_at", Storage = true };
@@ -307,7 +314,7 @@ namespace SousChef.Plugin.Actions
             {
                 if (System.Object.ReferenceEquals(source, stage.Vessel) || AssemblyDeferred(source) || !AssemblyTransfer(source, stage.Vessel, stage.Inputs, stage.Processing && stage.Mixing)) continue;
                 var entry = AssemblyEntry(source);
-                if (entry == null || !AssemblyObtainable(entry, "move_item", probeUnknown)) continue;
+                if (entry == null || !Obtainable(entry, "move_item", probeUnknown)) continue;
                 // A staged partial batch belongs to its own dependency, even if
                 // a parent could physically accept the same raw components.
                 bool reserved = false;

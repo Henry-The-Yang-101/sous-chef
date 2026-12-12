@@ -119,7 +119,7 @@ namespace SousChef.Plugin.Actions
                     // them. A dispenser must not duplicate that demand.
                     existing = item;
                     var entry = AssemblyEntry(item);
-                    if (entry == null || AssemblyDeferred(item) || !AssemblyObtainable(entry, "move_item", probeUnknown)) continue;
+                    if (entry == null || AssemblyDeferred(item) || !Obtainable(entry, "move_item", probeUnknown)) continue;
                     float cost = entry.Distance - (OnBoard(entry) ? 100000 : 0) - (ActionObservations.Held(chef) == item ? 10000 : 0);
                     if (cost < score) { best = entry; score = cost; }
                 }
@@ -127,7 +127,7 @@ namespace SousChef.Plugin.Actions
                     foreach (var entry in inventory.Items)
                     {
                         if (!entry.Supply || Foreign(entry.Source) || !assembly.Supplies.Contains(entry.Source) || AssemblyDeferred(entry.Source) ||
-                            !AssemblyPreparation.Produces(entry.Item, need.Goal) || !AssemblyObtainable(entry, "move_item", probeUnknown)) continue;
+                            !AssemblyPreparation.Produces(entry.Item, need.Goal) || !Obtainable(entry, "move_item", probeUnknown)) continue;
                         float cost = AssemblyApproachCost(entry.Source, null, probeUnknown);
                         if (cost < score) { best = entry; score = cost; }
                     }

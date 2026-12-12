@@ -58,20 +58,16 @@ namespace SousChef.Plugin.Actions
         }
         private bool AssemblyBaseValid(GameObject item)
         { return AssemblyResources.PlateFits(assembly.Order, item); }
-        private bool AssemblyObtainable(LogisticsItem entry, string operation, bool probeUnknown)
-        {
-            return !Foreign(entry.Item) && !Foreign(entry.Holder) && (Obtainable(entry, operation) || probeUnknown && !(bool)inventory.Catalog["complete"] &&
-                LogisticsChecks.Collect(chef, entry, operation, true) == "source_unreachable" &&
-                LogisticsChecks.CanCollectEmpty(chef, entry.Source));
-        }
         private GameObject SelectAssemblyBase()
         {
             GameObject best = null; int progress = -1; float distance = Single.MaxValue;
             foreach (var item in assembly.Bases)
             {
-                if (!AssemblyBaseValid(item)) continue;
+                // A completed plate satisfies a unit of demand independently
+                // of any open assembly. Only a delivery can advance it now.
+                if (!AssemblyBaseValid(item) || Coordinated && RecipeProof.Equal(RecipeProof.Composition(item), assembly.Order.Goal)) continue;
                 var entry = AssemblyEntry(item);
-                if (entry == null || !AssemblyObtainable(entry, entry.CleanPlate ? "get_plate" : "move_item", true)) continue;
+                if (entry == null || !Obtainable(entry, entry.CleanPlate ? "get_plate" : "move_item", true)) continue;
                 float cost = AssemblyApproachCost(entry.Source, item, true);
                 int parts = RecipeProof.Parts(RecipeProof.Composition(item)).Count;
                 if (parts > progress || parts == progress && cost < distance)
@@ -94,7 +90,7 @@ namespace SousChef.Plugin.Actions
                 if (item == null || item.GetComponent<PreparationContainer>() == null || !AssemblyResources.Ready(item) ||
                     !RecipeProof.Subset(RecipeProof.Composition(item), assembly.Order.Goal)) continue;
                 var entry = AssemblyEntry(item);
-                if (entry == null || !AssemblyObtainable(entry, "move_item", true)) continue;
+                if (entry == null || !Obtainable(entry, "move_item", true)) continue;
                 float cost = AssemblyApproachCost(entry.Source, item, true);
                 int parts = RecipeProof.Parts(RecipeProof.Composition(item)).Count;
                 if (parts > progress || parts == progress && cost < distance)

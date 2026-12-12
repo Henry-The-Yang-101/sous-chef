@@ -9,11 +9,17 @@ namespace SousChef.Plugin.Actions
     {
         partial void RegisterDishDelivery() { Register("deliver_completed_dishes", DishDeliveryAvailable, DeliverCompletedDishes); }
 
+        // A moving support can invalidate the broad route catalogue every
+        // frame. Allow the directed navigator to try an unclassified window.
+        // Never override a completed search or native scoring and press checks.
+        private bool TryServingRoute(GameObject target)
+        { return target.GetComponent<ServerPlateStation>() != null && (Reachable(target) || Coordinated && !botSearchComplete); }
+
         private bool DishDeliveryAvailable()
         {
-            inventory.Refresh(chef);
+            RefreshWorld();
             foreach (GameObject target in navigation.Targets())
-                if (target.GetComponent<ServerPlateStation>() != null && Reachable(target)) return true;
+                if (TryServingRoute(target)) return true;
             return false;
         }
 
@@ -56,7 +62,7 @@ namespace SousChef.Plugin.Actions
             foreach (GameObject target in navigation.Targets())
             {
                 float candidate;
-                if (Reachable(target) && DishExpiry(item, target, out candidate) &&
+                if (TryServingRoute(target) && DishExpiry(item, target, out candidate) &&
                     (candidate < expiry || candidate == expiry && inventory.DistanceTo(target) < distance) &&
                     ActionObservations.Occupant(target) == null && CanDeliver(item, target))
                 { best = target; distance = inventory.DistanceTo(target); expiry = candidate; }
@@ -70,7 +76,7 @@ namespace SousChef.Plugin.Actions
             GameObject held = ActionObservations.Held(chef);
             foreach (LogisticsItem item in inventory.Items)
             {
-                if (item.Supply || item.InUse || item.Item.GetComponent<ServerPlate>() == null || !Obtainable(item, "move_item")) continue;
+                if (item.Supply || item.InUse || item.Item.GetComponent<ServerPlate>() == null || !Obtainable(item, "move_item", Coordinated)) continue;
                 float candidate;
                 GameObject window = ServingWindow(item.Item, out candidate);
                 if (window == null) continue;
@@ -97,7 +103,7 @@ namespace SousChef.Plugin.Actions
                 if (DishExpiry(preferred.Item, preferredWindow, out earlier) && earlier < expiry) return false;
             }
             foreach (LogisticsItem entry in inventory.Items)
-                if (System.Object.ReferenceEquals(entry.Item, item)) return !entry.InUse && Obtainable(entry, "move_item");
+                if (System.Object.ReferenceEquals(entry.Item, item)) return !entry.InUse && Obtainable(entry, "move_item", Coordinated);
             return false;
         }
 
@@ -108,7 +114,8 @@ namespace SousChef.Plugin.Actions
             {
                 GameObject counter = null; float searchUntil = Time.realtimeSinceStartup + 1;
                 yield return Until("checking_nearby_counters", delegate {
-                    counter = Parking(item, excluded: excluded, maxDistance: 5);
+                    if (Coordinated) counter = ReturnStation(item, navigation.Targets(), excluded.Contains);
+                    if (counter == null) counter = Parking(item, excluded: excluded, maxDistance: 5, probeUnknown: Coordinated);
                     // A distant/incomplete map frontier must not prevent the
                     // requested fallback after trying the nearby counters.
                     return counter != null || botSearchComplete || Time.realtimeSinceStartup >= searchUntil;

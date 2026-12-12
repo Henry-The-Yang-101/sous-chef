@@ -24,7 +24,7 @@ namespace SousChef.Plugin.Actions
                     return new AssemblyJob { Stage = assembly.Root, Destination = sink, Operation = "work_at", Utility = "wash_plate" };
                 foreach (var entry in inventory.Items)
                 {
-                    if (entry.Supply || !TaskNative.Dirty(entry.Item) || AssemblyDeferred(entry.Item) || !AssemblyObtainable(entry, "move_item", true)) continue;
+                    if (entry.Supply || !TaskNative.Dirty(entry.Item) || AssemblyDeferred(entry.Item) || !Obtainable(entry, "move_item", true)) continue;
                     bool held = ActionObservations.Held(chef) == entry.Item;
                     if (!CanDeliver(entry.Item, sink)) continue;
                     return new AssemblyJob { Stage = assembly.Root, Source = entry.Item,
@@ -40,7 +40,7 @@ namespace SousChef.Plugin.Actions
             var item = ActionObservations.Occupant(surface);
             if (item == null || AssemblyDeferred(surface) || AssemblyDeferred(item)) return null;
             var entry = AssemblyEntry(item);
-            if (entry == null || !AssemblyObtainable(entry, "move_item", true) || AssemblyParking(item, true) == null) return null;
+            if (entry == null || !Obtainable(entry, "move_item", true) || AssemblyParking(item, true) == null) return null;
             return new AssemblyJob { Stage = assembly.Root, Source = item, Destination = surface, Operation = "pick_up", Utility = "clear_workspace" };
         }
 

@@ -15,7 +15,7 @@ namespace SousChef.Plugin.Actions
         internal bool Owns(GameObject item)
         {
             if (item == null) return false;
-            if (ownedFood.Contains(item)) return true;
+            if (ownedFood.Contains(item) && (!Coordinated || !EmptyCookware(item))) return true;
             ownedSinks.RemoveWhere(sink => sink == null || ActionObservations.DirtyCount(sink) == 0);
             if (ownedSinks.Contains(item)) return true;
             foreach (var board in new List<GameObject>(ownedBoards))

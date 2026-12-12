@@ -8,6 +8,7 @@ internal static partial class Program
 {
     private static void AutonomousOrders()
     {
+        DirectedServingRoutes();
         var w = new World();
         var plate = AssemblyPlate(w, w.Delivery());
         var supply = w.Delivery();
@@ -97,5 +98,33 @@ internal static partial class Program
         Check(w.Tasks.Owns(top) && !w.Tasks.Owns(bottom) && w.Tasks.IntendedTarget == rack && w.Skills.Run.Operation == "pick_up",
             "a returned stack must first dispense its exposed plate through the rack, never a buried plate");
         w.Tasks.Cancel("test");
+    }
+
+    private static void DirectedServingRoutes()
+    {
+        var w = new World();
+        var window = ServingKitchen(w);
+        var plate = Dish(w);
+        w.Target.GetComponent<ServerAttachStation>().Item = plate;
+        w.Tasks.ConfigureScheduling(w.Chef, new TaskRequest { Action = "deliver_completed_dishes" });
+        var flags = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
+        var inventory = (LogisticsInventory)typeof(TaskActions).GetField("inventory", flags).GetValue(w.Tasks);
+        var select = typeof(TaskActions).GetMethod("PlatedDish", flags);
+        var catalog = (Json.Record)w.Navigation.Available(w.Chef);
+        catalog["complete"] = false;
+        catalog["destinations"] = new List<object>();
+        inventory.BeginObservation();
+        inventory.Refresh(w.Chef, catalog);
+        object[] result = { null };
+        Check(select.Invoke(w.Tasks, result) == null, "manual delivery retains the original route requirement");
+        w.Tasks.Coordinated = true;
+        Check(((LogisticsItem)select.Invoke(w.Tasks, result))?.Item == plate && (GameObject)result[0] == window,
+            "a moving kitchen can request exact pickup and serving routes while the broad map rebuilds");
+        w.Tasks.ReservedByOther = (_, item) => item == plate;
+        Check(select.Invoke(w.Tasks, result) == null, "a targeted route never bypasses the teammate's plate reservation");
+        w.Tasks.ReservedByOther = null;
+        catalog["complete"] = true;
+        Check(select.Invoke(w.Tasks, result) == null, "a complete map proving the window unreachable still wins");
+        inventory.EndObservation();
     }
 }

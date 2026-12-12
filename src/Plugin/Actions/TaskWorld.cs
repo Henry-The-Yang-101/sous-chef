@@ -254,11 +254,13 @@ namespace SousChef.Plugin.Actions
         // A moving raft can continually invalidate a distant catalogue frontier.
         // Let the pickup's bounded active planner try a local source on the
         // same native support; this is not a route proof.
-        private bool Obtainable(LogisticsItem entry, string operation)
+        private bool Obtainable(LogisticsItem entry, string operation, bool probeUnknown = false)
         {
             if (Foreign(entry.Item) || Foreign(entry.Holder)) return false;
             string collect = LogisticsChecks.Collect(chef, entry, operation, true);
-            return collect == null || collect == "source_unreachable" && ApproachCost(entry.Source) != Single.MaxValue && LogisticsChecks.CanCollectEmpty(chef, entry.Source);
+            return collect == null || collect == "source_unreachable" &&
+                (ApproachCost(entry.Source) != Single.MaxValue || probeUnknown && !(bool)inventory.Catalog["complete"]) &&
+                LogisticsChecks.CanCollectEmpty(chef, entry.Source);
         }
     }
 }
