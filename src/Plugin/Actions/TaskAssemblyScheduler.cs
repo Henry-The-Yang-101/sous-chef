@@ -84,6 +84,7 @@ namespace SousChef.Plugin.Actions
         private float AssemblyApproachCost(GameObject target, GameObject cargo, bool assignedBatch = false)
         {
             float cost = ApproachCost(target);
+            if (cost == Single.MaxValue && Area != null && Area.OtherSide(target)) return Single.MaxValue;
             // The broad map may be invalidated immediately after a successful
             // pickup. Preserve useful held cargo, and try the next processor for
             // a bound batch instead of waiting with complete inputs on a counter.
@@ -269,7 +270,14 @@ namespace SousChef.Plugin.Actions
                         // safe cooked food between hands and storage whenever
                         // another branch is tried. Held cargo can still seek its
                         // own destination without another pickup.
-                        if (source != null && !AssemblyDeferred(entry.Holder) && AssemblyApproachCost(entry.Holder, source.Item) != Single.MaxValue)
+                        // A loose, non-perishable portion can be carried to a
+                        // moving station with the focused route search. Do not
+                        // pick up hot cookware speculatively or cross a known
+                        // division that a teammate can supply instead.
+                        bool carry = Coordinated && probeUnknown && source != null &&
+                            source.Item.GetComponent<ServerIngredientContainer>() == null && source.IngredientId != null;
+                        if (source != null && !AssemblyDeferred(entry.Holder) &&
+                            AssemblyApproachCost(entry.Holder, source.Item, carry) != Single.MaxValue)
                             return new AssemblyJob { Stage = stage, Source = source.Item, Destination = entry.Holder,
                             Operation = System.Object.ReferenceEquals(ActionObservations.Held(chef), source.Item) ? "transfer_contents" : "pick_component" };
                     }

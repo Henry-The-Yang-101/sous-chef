@@ -150,7 +150,7 @@ namespace SousChef.Plugin.Actions
                     Slack = deadline == Single.MaxValue ? deadline : deadline - cost } };
         }
 
-        internal List<KitchenChoice> Choices(PlayerControls actor, List<AssemblyOrder> orders, HashSet<string> assigned, bool dutiesOnly)
+        internal List<KitchenChoice> Choices(PlayerControls actor, List<AssemblyOrder> orders, HashSet<string> assigned, bool dutiesOnly, TaskActions current = null)
         {
             var choices = new List<KitchenChoice>();
             chef = actor;
@@ -170,7 +170,18 @@ namespace SousChef.Plugin.Actions
                     DishExpiry(dish.Item, window, out expiry);
                     choices.Add(Duty("deliver_completed_dishes", dish.Source, 1, expiry));
                 }
-                if (dutiesOnly) return choices;
+                if (dutiesOnly)
+                {
+                    // A chef blocked on an ingredient can be the only one who
+                    // can supply the other board. Do not wait for a timeout.
+                    if (current != null && current.assembly != null && current.assembly.Waiting != null &&
+                        current.assembly.Order.Live && !current.ProtectingBatch())
+                    {
+                        var handoff = Relay(current.assembly.Order, current, false);
+                        if (handoff != null) choices.Add(handoff);
+                    }
+                    return choices;
+                }
                 var burnt = BurntSource();
                 if (burnt != null && RubbishBin() != null) choices.Add(Duty("toss_burnt_food", burnt.Source, 1));
                 var sink = Sink();
@@ -189,7 +200,7 @@ namespace SousChef.Plugin.Actions
                         var choice = QuoteOrder(order);
                         if (choice != null) choices.Add(choice);
                     }
-                    var relay = Relay(order, taken);
+                    var relay = Relay(order, taken ? ActiveAssembly?.Invoke(order.Id) : this, taken);
                     if (relay != null) choices.Add(relay);
                 }
                 return choices;

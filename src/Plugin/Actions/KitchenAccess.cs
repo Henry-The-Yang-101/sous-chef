@@ -107,16 +107,15 @@ namespace SousChef.Plugin.Actions
             return null;
         }
 
-        private KitchenChoice Relay(AssemblyOrder order, bool assigned)
+        private KitchenChoice Relay(AssemblyOrder order, TaskActions lead, bool teammate)
         {
             if (Area == null || !Area.Divided) return null;
             // Use the lead chef's actual plate, stage contents and batch
             // identities. Forecasting a second empty plate duplicates work.
-            var lead = assigned ? ActiveAssembly?.Invoke(order.Id) : this;
             if (lead == null || lead.assembly == null) return null;
             foreach (var need in lead.AssemblyNeeds(forRelay: true))
             {
-                var consumer = assigned ? Area.Peer : Consumer(need.Stage);
+                var consumer = teammate ? Area.Peer : Consumer(need.Stage);
                 if (consumer == null) continue;
                 foreach (var entry in inventory.Items)
                 {
@@ -138,7 +137,7 @@ namespace SousChef.Plugin.Actions
                         (Area.OtherSide(source.Source) || !Area.OwnSide(source.Source) &&
                             !Reachable(source.Source) && !navigation.SharesCurrentSupport(source.Source))) continue;
                     if (!prepare && chop && source.Item.GetComponent<WorkableItem>() == null) continue;
-                    var job = Duty("prepare_near_player", source.Source, assigned || prepare ? 2 : 3);
+                    var job = Duty("prepare_near_player", source.Source, teammate || prepare ? 2 : 3);
                     job.Support = order;
                     job.Request.Player = Area.Peer.Player;
                     job.Request.Items.Add(new PreparationRequest { Selector = entry.IngredientId,

@@ -34,6 +34,16 @@ namespace SousChef.Plugin.Control
                 public long Steps;
                 public float LastProgress, LastMovement, PassingUntil;
                 public Vector3 LastPosition;
+                public Collider LastSupport;
+                public void TrackPosition(float time)
+                {
+                    var chef = Control.target;
+                    var support = chef.GroundCollider;
+                    var position = support == null ? chef.transform.position :
+                        support.transform.InverseTransformPoint(chef.transform.position);
+                    if (LastSupport == support && (position - LastPosition).sqrMagnitude < .5625f) return;
+                    LastPosition = position; LastSupport = support; LastMovement = time;
+                }
                 public readonly Dictionary<string, float> RetryAfter = new Dictionary<string, float>();
             }
             private readonly List<Cook> cooks = new List<Cook>();
@@ -231,9 +241,7 @@ namespace SousChef.Plugin.Control
                     var task = cook.Control.tasks;
                     if (cook.Control.unavailable != null || cook.Control.makingSpace)
                     { taken.Add(cook.Choice.Key); continue; }
-                    var position = cook.Control.target.transform.position;
-                    if (Vector3.Distance(position, cook.LastPosition) > .75f)
-                    { cook.LastMovement = elapsed; cook.LastPosition = position; }
+                    cook.TrackPosition(elapsed);
                     if (task.Steps != cook.Steps) { cook.Steps = task.Steps; cook.LastProgress = elapsed; }
                     if (!task.Run.Running)
                     {
@@ -270,7 +278,7 @@ namespace SousChef.Plugin.Control
                     bool busy = cook.Choice != null;
                     if (busy && (cook.Choice.Request.Assembly == null || !control.tasks.CanReassign ||
                         control.tasks.ProtectingBatch() || ActionObservations.Held(control.target) != null)) continue;
-                    foreach (var choice in cook.Planner.Choices(control.target, orders, taken, busy))
+                    foreach (var choice in cook.Planner.Choices(control.target, orders, taken, busy, control.tasks))
                     {
                         float retry;
                         if (taken.Contains(choice.Key) || cook.RetryAfter.TryGetValue(choice.Key, out retry) && elapsed < retry) continue;
@@ -316,7 +324,7 @@ namespace SousChef.Plugin.Control
                     cook.RetryAfter[choice.Key] = elapsed + 1; cook.Choice = null;
                     return false;
                 }
-                cook.Steps = 0; cook.LastProgress = cook.LastMovement = elapsed; cook.LastPosition = control.target.transform.position;
+                cook.Steps = 0; cook.LastProgress = cook.LastMovement = elapsed; cook.TrackPosition(elapsed);
                 Record(cook, "assigned", choice.Offer.Reason);
                 return true;
             }
