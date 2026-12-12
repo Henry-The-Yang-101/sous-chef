@@ -207,9 +207,14 @@ namespace SousChef.Plugin.Actions
                 float remaining = stage.Vessel == null ? Single.MaxValue : TaskNative.Remaining(stage.Vessel, stage.Mixing);
                 passive = Math.Max(passive, remaining == Single.MaxValue ? ProcessingBudget(stage.Mixing) : remaining);
             }
-            float slack = order.Expires ? order.Ticket.Remaining - work - passive : Single.MaxValue;
+            // A newly discovered cooked ingredient is a component until this
+            // cook owns it. Its deadline on a hot station is still time to ruin.
+            bool rescue = next.Rescue || next.Operation == "pick_component" && TaskNative.Equipment(target) &&
+                ActionObservations.Receiver(target) == next.Source && TaskNative.ReadyAt(target);
+            float slack = rescue ? TaskNative.Remaining(next.Source, TaskNative.IsMixer(target), true) - travel :
+                order.Expires ? order.Ticket.Remaining - work - passive : Single.MaxValue;
             return new KitchenChoice { Request = new TaskRequest { Action = "assemble_dish", Assembly = new AssemblyRequest { Order = order.Id } },
-                Target = target, Offer = new WorkOffer { Class = next.Rescue ? 0 : 2, Stage = next.Operation,
+                Target = target, Offer = new WorkOffer { Class = rescue ? 0 : 2, Stage = next.Operation,
                     Reason = order.Recipe.name, Slack = slack, Feasible = slack >= 0, Remaining = work, PassiveSeconds = passive } };
         }
 

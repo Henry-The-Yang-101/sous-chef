@@ -170,6 +170,11 @@ internal static partial class Program
         rescue.Offer.Class = 0;
         Check(KitchenDispatch.Select(new List<KitchenChoice> { fast, rescue })[0] == rescue,
             "urgent safety work preempts the normal ticket order");
+        var atRisk = Job("hot food", 3, 2);
+        atRisk.Offer.Class = 0;
+        Check(KitchenDispatch.Select(new List<KitchenChoice> { atRisk, rescue })[0] == atRisk &&
+            KitchenDispatch.Select(new List<KitchenChoice> { rescue, atRisk })[0] == atRisk,
+            "the shortest safety margin wins independently of ticket feasibility and enumeration order");
     }
 
     private static void DirectedServingRoutes()
@@ -336,7 +341,12 @@ internal static partial class Program
         var w = new World();
         var request = CookingBatch(w, out _, out var pan, out var handler, Leaf("salad"));
         handler.m_ServerData.m_cookingState = ProcessingState.Completed;
+        handler.m_ServerData.m_cookingProgress = 2 * handler.AccessCookingTime - 1;
         w.Tasks.Coordinated = true;
+        var quote = w.Tasks.Choices(w.Chef, AssemblyOrders.Observe(), new HashSet<string>(), false)
+            .Single(job => job.Request.Assembly != null);
+        Check(quote.Offer.Class == 0 && quote.Offer.Slack <= 1,
+            "a hot batch is quoted against time to ruin even if the order has plenty of time");
         w.Tasks.ReservedByOther = (_, _) => false;
         StartAssembly(w, request);
         Check(DriveAssembly(w, 48) == 1 && w.Tasks.Run.Running && w.Carrier.Item == null,

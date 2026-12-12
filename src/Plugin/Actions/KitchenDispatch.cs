@@ -50,7 +50,8 @@ namespace SousChef.Plugin.Actions
             // shortfall when all remaining estimates miss their deadlines.
             if (a.Class >= 2 && b.Class >= 2 && a.Feasible != b.Feasible) return a.Feasible ? -1 : 1;
             if (a.Class != b.Class) return a.Class.CompareTo(b.Class);
-            if (a.Slack != b.Slack) return a.Feasible ? a.Slack.CompareTo(b.Slack) : b.Slack.CompareTo(a.Slack);
+            if (a.Slack != b.Slack)
+                return a.Class < 2 || a.Feasible ? a.Slack.CompareTo(b.Slack) : b.Slack.CompareTo(a.Slack);
             return Duration(a).CompareTo(Duration(b));
         }
 
