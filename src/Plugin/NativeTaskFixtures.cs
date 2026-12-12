@@ -298,7 +298,7 @@ namespace SousChef.Plugin
         {
             var bridges = Resources.FindObjectsOfTypeAll<BridgePlugin>();
             if (bridges.Length != 1) throw new InvalidOperationException("fixture_bridge_ambiguous");
-            var control = Actions.ActionObservations.Read<Control.Player2Control>(bridges[0], "control");
+            var control = Actions.ActionObservations.Read<Control.ChefControl>(bridges[0], "control");
             return Actions.ActionObservations.Read<Actions.TaskActions>(control, "tasks");
         }
     }

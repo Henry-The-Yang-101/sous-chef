@@ -20,7 +20,7 @@ namespace SousChef.Plugin
         private long gameplaySequence;
         private float nextGameplay, gameplayInterval;
         private SceneCapture capture;
-        private Player2Control control;
+        private ChefControl control;
         private PushToTalk pushToTalk;
         private WorkerHost worker;
         private readonly string session = Guid.NewGuid().ToString("N");
@@ -64,7 +64,7 @@ namespace SousChef.Plugin
                 if (controlPort < 1024 || controlPort > 65535 || controlPort == port || gameplayPort < 1024 || gameplayPort > 65535 || gameplayPort == port || gameplayPort == controlPort) throw new ArgumentException("Invalid control port");
                 try { pushToTalk = new PushToTalk(Config, session, LogWorkerError); }
                 catch (Exception e) { Logger.LogWarning("Push to talk unavailable: " + e); }
-                control = new Player2Control(controlPort, session, pushToTalk == null ? (int?)null : pushToTalk.Port);
+                control = new ChefControl(controlPort, session, pushToTalk == null ? (int?)null : pushToTalk.Port);
                 Application.runInBackground = true;
                 harnessCapture = new SceneCapture(session, ":view");
                 harnessServer = new StreamServer(0, Json.Object("type", "hello", "protocolVersion", 1,
@@ -94,7 +94,7 @@ namespace SousChef.Plugin
             if (pushToTalk != null) pushToTalk.Tick();
             if (control != null)
             {
-                try { control.Tick(); }
+                try { control.Tick(KitchenGate.Inspect()); }
                 catch (Exception e) { Logger.LogError("Control disabled: " + e); control.Dispose(); control = null; }
             }
             // Unity logging is also kept off worker threads.

@@ -10,10 +10,12 @@ using UnityEngine;
 
 namespace SousChef.Plugin.Control
 {
-    // Replace only the existing P2 chef's logical inputs. No OS events, new
-    // players, global lookup patches, menu bindings or P1 fields are modified.
-    internal sealed partial class Player2Control : IDisposable
+    // Each seat owns its own navigator, lease, task state and native bindings.
+    // Only the P2 seat exposes a socket. No OS events or menu bindings.
+    internal sealed partial class ChefControl : IDisposable
     {
+        private readonly PlayerInputLookup.Player seat;
+        private int PlayerNumber { get { return (int)seat + 1; } }
         private readonly NavigationActions navigation;
         private InteractionActions interactions;
         private LogisticsActions logistics;
@@ -68,7 +70,7 @@ namespace SousChef.Plugin.Control
         private readonly ControlLease lease = new ControlLease();
         private readonly ControlServer server;
         private readonly Harmony focusPatch = new Harmony("dev.souschef.autonomous-input");
-        private static Player2Control focusOwner;
+        private static readonly List<ChefControl> focusOwners = new List<ChefControl>();
         private static PlayerControls focusProbe;
         private readonly Stopwatch clock = Stopwatch.StartNew();
         private PlayerControls target;
@@ -79,7 +81,7 @@ namespace SousChef.Plugin.Control
         private ILogicalValue oldX, oldY, bridgeX, bridgeY;
         private ILogicalButton oldPickup, oldUse, oldDash, bridgePickup, bridgeUse, bridgeDash;
         private double nextScan;
-        private string unavailable = "player2_absent";
+        private string unavailable;
         private bool disposed;
         private float suspendedAt = -1;
         private bool Autonomous { get { return kitchenEnabled || navigation.Action.State == "navigating" || interactions.Run.Running || logistics.Run.Running || tasks.Run.Running; } }
@@ -94,22 +96,28 @@ namespace SousChef.Plugin.Control
         private int lastExpiryFrame = -1, lastWalkFrame;
         private double Now { get { return clock.Elapsed.TotalSeconds; } }
 
-        public Player2Control(int port, string session, int? voicePort)
+        internal ChefControl(PlayerInputLookup.Player seat)
         {
+            this.seat = seat;
+            unavailable = "player" + PlayerNumber + "_absent";
             navigation = new NavigationActions(Walk, NeutralNavigation, localTeammates);
             interactions = new InteractionActions(navigation, Buttons, FinishInteraction);
             logistics = new LogisticsActions(navigation, interactions, Buttons, FinishLogistics);
             tasks = new TaskActions(navigation, interactions, Buttons, FinishLogistics);
             throwOptions = new ThrowOptions(navigation);
             semanticCatalog = new SemanticCatalog(navigation);
+            focusOwners.Add(this);
+        }
+
+        public ChefControl(int port, string session, int? voicePort) : this(PlayerInputLookup.Player.Two)
+        {
             server = new ControlServer(port, Json.Object("type", "hello", "controlProtocolVersion", 1,
-                "sessionId", session, "bridgeVersion", BridgePlugin.Version, "player", 2, "mode", "direct_logical_input", "maxHoldMs", 1000, "actions", ActionRun.AllNames, "capabilities", CapabilityRegistry.Describe(), "receiptProtocolVersion", 1, "voicePort", voicePort),
+                "sessionId", session, "bridgeVersion", BridgePlugin.Version, "player", PlayerNumber, "mode", "direct_logical_input", "maxHoldMs", 1000, "actions", ActionRun.AllNames, "capabilities", CapabilityRegistry.Describe(), "receiptProtocolVersion", 1, "voicePort", voicePort),
                 delegate(int client) { lease.Disconnect(client); });
             try
             {
                 focusPatch.Patch(AccessTools.Method(typeof(PlayerControls), nameof(PlayerControls.CanButtonBePressed)),
-                    transpiler: new HarmonyMethod(typeof(Player2Control), nameof(PatchFocusCheck)));
-                focusOwner = this;
+                    transpiler: new HarmonyMethod(typeof(ChefControl), nameof(PatchFocusCheck)));
                 server.Start();
             }
             catch { Dispose(); throw; }
@@ -125,7 +133,7 @@ namespace SousChef.Plugin.Control
         private static IEnumerable<CodeInstruction> PatchFocusCheck(IEnumerable<CodeInstruction> instructions)
         {
             var focused = AccessTools.PropertyGetter(typeof(Application), nameof(Application.isFocused));
-            var allowsInput = AccessTools.Method(typeof(Player2Control), nameof(FocusAllowsInput));
+            var allowsInput = AccessTools.Method(typeof(ChefControl), nameof(FocusAllowsInput));
             foreach (var instruction in instructions)
             {
                 if (instruction.opcode == OpCodes.Call && Equals(instruction.operand, focused))
@@ -142,8 +150,11 @@ namespace SousChef.Plugin.Control
         private static bool FocusAllowsInput(PlayerControls chef)
         {
             if (ReferenceEquals(chef, focusProbe)) return true;
-            return InputFocused || (!NativeSimulator.BlockInputFocus && focusOwner != null &&
-                ReferenceEquals(chef, focusOwner.target) && focusOwner.Autonomous && focusOwner.HasLiveBindings());
+            if (InputFocused) return true;
+            if (NativeSimulator.BlockInputFocus) return false;
+            foreach (var owner in focusOwners)
+                if (ReferenceEquals(chef, owner.target) && owner.Autonomous && owner.HasLiveBindings()) return true;
+            return false;
         }
 
         private bool CanAutomate()
@@ -155,10 +166,9 @@ namespace SousChef.Plugin.Control
             finally { focusProbe = null; }
         }
 
-        public void Tick()
+        public void Tick(KitchenGate gate)
         {
             if (disposed) return;
-            KitchenGate gate = KitchenGate.Inspect();
             bool inLocalRound = gate.InRound && gate.Role == "host";
             if (inLocalRound && (!localRound || flow != gate.Flow)) roundSequence++;
             localRound = inLocalRound;
@@ -190,7 +200,7 @@ namespace SousChef.Plugin.Control
             if (interactions.Run.Running && lease.Owner(Now) != interactions.Run.Owner) interactions.Cancel("control_lost");
             if (logistics.Run.Running && lease.Owner(Now) != logistics.Run.Owner) logistics.Cancel("control_lost");
             if (tasks.Run.Running && lease.Owner(Now) != tasks.Run.Owner) tasks.Cancel("control_lost");
-            server.Pump(Handle);
+            if (server != null) server.Pump(Handle);
             CompleteSuspension();
             if (reason == null)
                 foreach (var saved in suspendedTasks.Values) saved.Task.ObserveSuspended();
@@ -218,7 +228,7 @@ namespace SousChef.Plugin.Control
                 var provider = candidate.GetComponent<PlayerIDProvider>();
                 if (provider == null) continue;
                 var id = provider.GetID();
-                if (id == PlayerInputLookup.Player.Two) { found = candidate; matches++; }
+                if (id == seat) { found = candidate; matches++; }
                 else
                 {
                     var teammate = inputConfig == null ? null : inputConfig.GetInputConfigEntry(id);
@@ -226,7 +236,7 @@ namespace SousChef.Plugin.Control
                 }
             }
             if (matches != 1) found = null; // Never guess between duplicate IDs.
-            var entry = inputConfig == null ? null : inputConfig.GetInputConfigEntry(PlayerInputLookup.Player.Two);
+            var entry = inputConfig == null ? null : inputConfig.GetInputConfigEntry(seat);
             if (target != found || config != entry || (scheme != null && (found == null || found.ControlScheme != scheme)))
                 { Revoke("player_assignment_changed"); navigation.Reset("player_assignment_changed"); semanticCatalog.Reset(); ChangeEpoch(); }
             target = found; config = entry;
@@ -236,11 +246,11 @@ namespace SousChef.Plugin.Control
         {
             if (!gate.InRound || gate.Role != "host") return "outside_local_round";
             if (TimeManager.IsPaused(TimeManager.PauseLayer.Main)) return "paused";
-            if (target == null) return "player2_absent_or_ambiguous";
+            if (target == null) return "player" + PlayerNumber + "_absent_or_ambiguous";
             var provider = target.GetComponent<PlayerIDProvider>();
-            if (provider == null || provider.GetID() != PlayerInputLookup.Player.Two || config == null || !config.IsLocal()) return "player2_not_local";
+            if (provider == null || provider.GetID() != seat || config == null || !config.IsLocal()) return "player" + PlayerNumber + "_not_local";
             if ((!target.enabled && !navigation.NativeTeleportInProgress(target)) || !target.gameObject.activeInHierarchy || target.ControlScheme == null ||
-                target.ControlScheme.Player != PlayerInputLookup.Player.Two) return "player2_not_ready";
+                target.ControlScheme.Player != seat) return "player" + PlayerNumber + "_not_ready";
             if (target.m_bRespawning) return "input_suppressed";
             if (!observation && NativeSimulator.BlockInputFocus) return "game_unfocused";
             if (!CanAutomate()) return "input_suppressed";
@@ -255,7 +265,7 @@ namespace SousChef.Plugin.Control
             var serverFlow = flow as ServerFlowControllerBase;
             return !disposed && target != null && target.enabled && target.gameObject.activeInHierarchy && scheme != null &&
                 OwnsBindings() && target.PlayerIDProvider != null &&
-                target.PlayerIDProvider.GetID() == PlayerInputLookup.Player.Two &&
+                target.PlayerIDProvider.GetID() == seat &&
                 serverFlow != null && serverFlow.InRound && !TimeManager.IsPaused(TimeManager.PauseLayer.Main) &&
                 !target.m_bRespawning;
         }
@@ -390,7 +400,7 @@ namespace SousChef.Plugin.Control
         public object Describe(int client)
         {
             int owner = lease.Owner(Now);
-            return Json.Object("kitchenEpoch", kitchenEpoch, "dispatchGeneration", dispatchGeneration, "receiptProtocolVersion", 1, "taskSuspensionVersion", 1, "kitchenSchedulerVersion", 1, "kitchenScheduler", DescribeKitchen(), "player", 2, "navigation", navigation.Describe(), "action", lastWasTask ? tasks.Describe() : lastWasLogistics ? logistics.Describe() : interactions.Describe(), "available", unavailable == null, "reason", unavailable,
+            return Json.Object("kitchenEpoch", kitchenEpoch, "dispatchGeneration", dispatchGeneration, "receiptProtocolVersion", 1, "taskSuspensionVersion", 1, "kitchenSchedulerVersion", 1, "kitchenScheduler", DescribeKitchen(), "player", PlayerNumber, "navigation", navigation.Describe(), "action", lastWasTask ? tasks.Describe() : lastWasLogistics ? logistics.Describe() : interactions.Describe(), "available", unavailable == null, "reason", unavailable,
                 "roundId", localRound ? (object)roundSequence : null,
                 "worker", WorkerHost.Current == null ? Json.Object("state", "disabled") : Json.Object("state", WorkerHost.Current.Ready ? "ready" : "fallback", "pid", WorkerHost.Current.ProcessId, "error", WorkerHost.Current.Error, "encodedMessages", WorkerHost.Current.EncodedMessages, "throwBatches", WorkerHost.Current.Flights == null ? 0L : WorkerHost.Current.Flights.CompletedBatches),
                 "claimed", owner != 0, "ownedByYou", client != 0 && owner == client, "suspended", suspendedAt >= 0,
@@ -489,7 +499,7 @@ namespace SousChef.Plugin.Control
             {
                 if (player == target || player.PlayerIDProvider == null) continue;
                 int playerId = (int)player.PlayerIDProvider.GetID() + 1;
-                if (playerId != 1 && playerId != 3 && playerId != 4) continue;
+                if (playerId < 1 || playerId > 4 || playerId == PlayerNumber) continue;
                 var entry = PlayerInputLookup.GetInputConfig().GetInputConfigEntry(player.PlayerIDProvider.GetID());
                 if (entry == null || !entry.IsLocal()) continue;
                 object preview;
@@ -534,9 +544,9 @@ namespace SousChef.Plugin.Control
         public void Dispose()
         {
             disposed = true;
-            if (focusOwner == this) focusOwner = null;
-            focusPatch.UnpatchSelf();
-            Revoke("shutdown"); tasks.Reset("shutdown"); navigation.Dispose(); server.Dispose();
+            focusOwners.Remove(this);
+            if (server != null) focusPatch.UnpatchSelf();
+            Revoke("shutdown"); tasks.Reset("shutdown"); navigation.Dispose(); if (server != null) server.Dispose();
         }
 
         private sealed class Axis : ILogicalValue

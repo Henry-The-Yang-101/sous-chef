@@ -6,7 +6,7 @@ using UnityEngine;
 
 namespace SousChef.Plugin.Control
 {
-    internal sealed partial class Player2Control
+    internal sealed partial class ChefControl
     {
         private sealed class KitchenJob
         {
