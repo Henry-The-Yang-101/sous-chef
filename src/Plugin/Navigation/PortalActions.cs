@@ -84,6 +84,7 @@ namespace SousChef.Plugin.Navigation
             }
             if (!physics.PortalEntry(physics.Position, activePortal))
             { Stop("teleport_entry_blocked"); return; }
+            if (YieldAtPortal(activePortal, commandMilliseconds)) return;
             if (!activePortal.Ready(chef))
             {
                 portalPhase = "waiting_portal";

@@ -32,7 +32,7 @@ namespace SousChef.Plugin.Control
                 public TaskActions Planner;
                 public KitchenChoice Choice;
                 public long Steps;
-                public float LastProgress, LastMovement, PassingUntil;
+                public float LastProgress, LastMovement, PassingUntil, HoldUntil;
                 public Vector3 LastPosition;
                 public Collider LastSupport;
                 public void TrackPosition(float time)
@@ -61,7 +61,11 @@ namespace SousChef.Plugin.Control
                 if (pair) Add(new ChefControl(PlayerInputLookup.Player.One));
                 Add(primary);
                 if (pair)
-                    foreach (var cook in cooks) cook.Planner.Area.Peer = cooks.Find(peer => peer != cook).Planner.Area;
+                    foreach (var cook in cooks)
+                    {
+                        cook.Planner.Area.Peer = cooks.Find(peer => peer != cook).Planner.Area;
+                        cook.Control.navigation.CoordinatePortals = true;
+                    }
             }
             private void Add(ChefControl control)
             {
@@ -174,7 +178,9 @@ namespace SousChef.Plugin.Control
                             }
                             return;
                         }
-                        cook.LastProgress = elapsed;
+                        // Travelling between two portals repeatedly is not
+                        // evidence of a successful pickup or preparation.
+                        if (control.unavailable != "native_transport") cook.LastProgress = elapsed;
                     }
                 }
                 foreach (var cook in cooks)
@@ -198,7 +204,7 @@ namespace SousChef.Plugin.Control
                     var control = cook.Control;
                     if (!control.makingSpace || control.unavailable != null) continue;
                     if (elapsed < cook.PassingUntil && (control.navigation.Action.State == "navigating" ||
-                        elapsed < cook.PassingUntil - 1.5f)) return;
+                        elapsed < cook.HoldUntil)) return;
                     if (control.navigation.Action.State == "navigating") control.navigation.Stop("passing_timeout");
                     control.makingSpace = false;
                     if (control.tasks.Run.Running) control.tasks.Resume();
@@ -222,7 +228,9 @@ namespace SousChef.Plugin.Control
                         }
                         else if (!control.HoldSeat()) continue;
                         control.makingSpace = true;
-                        cook.PassingUntil = elapsed + 2;
+                        // Remain clear through the complete landing animation.
+                        cook.HoldUntil = elapsed + (waiting.navigation.WaitingAtPortal ? 2.5f : .5f);
+                        cook.PassingUntil = cook.HoldUntil + 1.5f;
                         nextPass = cook.PassingUntil + .5f;
                         control.navigation.StartPosition(control.target, control.InternalOwner, waiting.target.gameObject, point);
                         return;
@@ -317,6 +325,7 @@ namespace SousChef.Plugin.Control
                 // of the range, separate from the server's sequential client IDs.
                 int owner = control.InternalOwner;
                 if (!control.HoldSeat()) return false;
+                control.tasks.Reset("next_autonomous_job");
                 control.interactions = new InteractionActions(control.navigation, control.Buttons, control.FinishInteraction);
                 control.tasks = NewTask(control, control.interactions);
                 control.tasks.Area = cook.Planner.Area;
@@ -350,6 +359,8 @@ namespace SousChef.Plugin.Control
                 Stop();
                 foreach (var cook in cooks)
                 {
+                    cook.Planner.Reset("disposed");
+                    cook.Control.navigation.CoordinatePortals = false;
                     cook.Control.team = null;
                     cook.Control.navigation.AllowContactExit = false;
                     if (cook.Control != primary) cook.Control.Dispose();

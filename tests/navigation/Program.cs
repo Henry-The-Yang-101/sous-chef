@@ -941,6 +941,23 @@ internal static class Program
         Teleportal a,b; var w = PortalWorld(out a,out b); var physics = w.Ready();
         PortalLink link = physics.Portal(a.GetInstanceID());
         Check(link != null && link.Valid && Math.Abs(link.Exit.x-10.9f)<.001f,"portal landing follows receiver animation and grounded attach point");
+        var peer = new GameObject("peer").Add(new PlayerControls());
+        peer.gameObject.Add(new CapsuleCollider());
+        peer.transform.position = link.Exit + new Vector3(.6f,0,0);
+        var traffic = new NavigationActions((v,ms) => w.LastInput = v, () => {}, new List<PlayerControls> { peer });
+        traffic.PrepareStances(w.Chef);
+        Check(!traffic.YieldAtPortal(link, 25), "ordinary input keeps the original portal activation rule");
+        traffic.CoordinatePortals = true;
+        w.LastInput = Vector3.up;
+        Check(traffic.YieldAtPortal(link, 25) && w.LastInput.sqrMagnitude == 0 && !traffic.WaitingFor(peer),
+            "a chef staging at the far portal blocks the crossing before the native input edge");
+        Time.realtimeSinceStartup += .5f;
+        Check(traffic.WaitingFor(peer), "an occupied landing requests passing space after a short wait");
+        peer.transform.position += new Vector3(0,0,.8f);
+        Check(!traffic.YieldAtPortal(link, 25) && !traffic.WaitingFor(peer), "stepping out of the landing lane releases the crossing");
+        peer.transform.position = link.Exit + new Vector3(0,2,0);
+        Check(!traffic.YieldAtPortal(link, 25), "a vertically separated chef does not block the portal");
+        traffic.Dispose();
         var flushWall = new GameObject("wall behind native portal lip");
         var flushShape = flushWall.Add(new BoxCollider { center = new Vector3(.05f,.5f,0), size = new Vector3(.3f,1,1) });
         w.Colliders.Add(flushShape); physics.Refresh(w.Chef);

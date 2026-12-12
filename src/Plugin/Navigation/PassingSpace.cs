@@ -6,7 +6,9 @@ namespace SousChef.Plugin.Navigation
     {
         private PlayerControls blockedBy;
         private float blockedSince;
-        private Vector3 blockedHeading;
+        private Vector3 blockedHeading, blockedOrigin;
+        internal bool CoordinatePortals { get; set; }
+        internal bool WaitingAtPortal { get { return activePortal != null && yieldingPlayer; } }
 
         internal bool WaitingFor(PlayerControls player)
         {
@@ -21,6 +23,38 @@ namespace SousChef.Plugin.Navigation
                 blockedSince = Time.realtimeSinceStartup;
             }
             blockedHeading = heading.normalized;
+            blockedOrigin = physics.Position;
+        }
+
+        // The native sender can start before a player at the far end has
+        // left the receiver. An opposing chef at the staging point then pushes
+        // the arriving chef straight back into the trigger. Treat the short
+        // walk out of the receiver as part of the occupied transport lane.
+        internal bool YieldAtPortal(PortalLink portal, int milliseconds)
+        {
+            if (!CoordinatePortals || localTeammates == null || portal.ExitTrigger == null) return false;
+            var direction = portal.Exit - portal.ExitTrigger.bounds.center;
+            direction.y = 0;
+            if (direction.sqrMagnitude < .001f) return false;
+            direction = direction.normalized;
+            foreach (var other in localTeammates)
+            {
+                if (other == null || !other.isActiveAndEnabled || other.m_bRespawning) continue;
+                var shape = other.GetComponent<CapsuleCollider>();
+                if (shape == null || !shape.enabled || shape.isTrigger) continue;
+                var bounds = shape.bounds;
+                if (portal.Exit.y >= bounds.max.y || portal.Exit.y + physics.BodyBounds.size.y <= bounds.min.y) continue;
+                float width = physics.BodyRadius + Mathf.Max(bounds.extents.x, bounds.extents.z) + PassingMargin;
+                var offset = bounds.center - portal.Exit;
+                offset.y = 0;
+                var nearest = direction * Mathf.Clamp(Vector3.Dot(offset, direction), 0, width);
+                if ((offset - nearest).sqrMagnitude >= width * width) continue;
+                ObserveBlocker(other, direction);
+                blockedOrigin = portal.Exit;
+                return SendYield(portal.Exit, Vector3.zero, milliseconds, "waiting_for_portal_exit");
+            }
+            ResetPlayerYield();
+            return false;
         }
 
         // Only the coordinated peer may volunteer to move. Search a short
@@ -33,9 +67,9 @@ namespace SousChef.Plugin.Navigation
                 physics.Refresh(actor) != null || actor.GroundCollider == null) return false;
             Vector3 origin = physics.Position;
             Vector3 path = waiting.blockedHeading;
-            Vector3 offset = origin - waiting.physics.Position;
+            Vector3 offset = origin - waiting.blockedOrigin;
             offset.y = path.y = 0;
-            if (path.sqrMagnitude < .01f || offset.sqrMagnitude < .01f) return false;
+            if (path.sqrMagnitude < .01f) return false;
             Vector3 normal = new Vector3(-path.z, 0, path.x);
             if (Vector3.Dot(normal, offset) < 0) normal = -normal;
             float width = physics.BodyRadius + waiting.physics.BodyRadius + PassingMargin + ReleaseMargin;
