@@ -64,6 +64,34 @@ def used_handoff(team, handoff):
     return False
 
 
+def cooking_states(frame):
+    """Index native cooking progress and contents by vessel, including empty pots."""
+    for obj in frame['objects']:
+        handler = fields(obj, 'ServerCookingHandler').get('m_ServerData') or {}
+        state = handler.get('fields') or {}
+        container = fields(obj, 'ServerIngredientContainer')
+        if state and 'm_contents' in container:
+            yield (obj['unityInstanceId'], state['CookingStateMessage.m_cookingState'],
+                   state['CookingStateMessage.m_cookingProgress'], bool(container['m_contents']))
+
+
+def on_fire(frame):
+    return any(fields(obj, 'ServerFlammable').get('m_onFire') for obj in frame['objects'])
+
+
+def active_batch(frame, team):
+    """Spoil only food currently cooking for a job, never an idle or held utensil."""
+    owned = set()
+    for agent in team['agents']:
+        details = (agent['action'] or {}).get('details') or {}
+        for stage in (details.get('assembly') or {}).get('stages', []):
+            if stage['operation'] == 'cook' and stage['vesselInstanceId'] in agent['reservations']:
+                owned.add(stage['vesselInstanceId'])
+    owned.difference_update(agent['heldId'] for agent in team['agents'])
+    return next((item for item, state, progress, loaded in cooking_states(frame)
+                 if item in owned and loaded and state == 'Progressing' and progress > 0), None)
+
+
 @contextmanager
 def stop_on_error(client):
     try:
@@ -117,6 +145,9 @@ def audit(args):
         events = {}
         overlap = paused = credited = False
         reused = ignited = cleared = False
+        spoiled = None
+        cleaned = False
+        next_batch_check = started
         finished_round = False
         round_id = client.status()['roundId']
         if not round_id:
@@ -172,18 +203,36 @@ def audit(args):
                         cooker = next(t for t in client.available_actions()['targets'] if t['kind'] == 'cooking_station')
                         sim.command(runtime, f"task-fixture ignite {cooker['objectInstanceId']}")
                         ignited = True
+                    if args.spoil and spoiled is None and time.monotonic() >= next_batch_check:
+                        before = snapshot(port - 1, ready['sessionId'], args.output / 'before-spoil.json')
+                        spoiled = active_batch(before, team)
+                        if spoiled is not None:
+                            sim.command(runtime, f'task-fixture burnt {spoiled}')
+                            after = snapshot(port - 1, ready['sessionId'], args.output / 'spoiled.json')
+                            if not any(item == spoiled and state == 'Ruined' and loaded
+                                       for item, state, _, loaded in cooking_states(after)):
+                                raise AssertionError('Native cooking state did not confirm the spoiled batch')
+                            if on_fire(after):
+                                ignited, cleared = True, False
+                        next_batch_check = time.monotonic() + 1
                 for event in new_events:
                     events[event['sequence']] = event
                     if event['outcome'] == 'succeeded':
                         successful.add(event['player'])
                         if ignited and event['action'] == 'put_out_fire':
                             after = snapshot(port - 1, ready['sessionId'], args.output / 'after-fire.json')
-                            cleared = not any(fields(o, 'ServerFlammable').get('m_onFire') for o in after['objects'])
+                            cleared = not on_fire(after)
+                        if spoiled is not None and not cleaned and event['action'] == 'toss_burnt_food':
+                            after = snapshot(port - 1, ready['sessionId'], args.output / 'after-cleanup.json')
+                            cleaned = any(item == spoiled and state != 'Ruined' and not loaded
+                                          for item, state, _, loaded in cooking_states(after))
                     print(f"{time.monotonic()-started:5.1f} P{event['player']} {event['job']} {event['outcome']} {event['reason']}", flush=True)
                 deliveries = sum(e['outcome'] == 'succeeded' and e['action'] == 'deliver_completed_dishes' for e in events.values())
                 if deliveries > last_checked:
                     frame = snapshot(port - 1, ready['sessionId'], args.output / 'latest.json')
                     score = server_score(frame)
+                    if ignited:
+                        cleared = not on_fire(frame)
                     observations.append(score)
                     last_checked = deliveries
                     if fixture and not handoff:
@@ -195,7 +244,8 @@ def audit(args):
                             handoff = json.loads((runtime / 'task-fixture.json').read_text())
                             write(args.output / 'handoff.json', handoff)
                     if (not args.full_round and score['TotalSuccessfulDeliveries'] >= args.deliveries and len(successful) == len(team['agents'])
-                            and (not args.partner_handoff or reused) and (not args.fire or cleared)):
+                            and (not args.partner_handoff or reused) and (not (args.fire or ignited) or cleared)
+                            and (not args.spoil or cleaned)):
                         break
                 time.sleep(.25)
         client.stop()
@@ -206,11 +256,13 @@ def audit(args):
         passed = (served >= args.deliveries and overlap and stopped and (paused or not args.pause)
                   and (finished_round or not args.full_round)
                   and (not fixture or credited) and (not args.partner_handoff or reused)
-                  and (not args.fire or cleared) and len(successful) == len(state['agents']))
+                  and (not (args.fire or ignited) or cleared) and (not args.spoil or cleaned)
+                  and len(successful) == len(state['agents']))
         report = dict(passed=passed, scene=ready['scene'], mode=state['mode'], seconds=time.monotonic()-started,
                       bridgeSha256=process['bridgeSha256'], session=ready['sessionId'], deliveries=served,
                       overlap=overlap, successfulPlayers=sorted(successful), paused=paused, stopped=stopped, finishedRound=finished_round,
                       partnerCredited=credited, handoffUsed=reused, fireCleared=cleared,
+                      spoiledVessel=spoiled, spoiledBatchCleared=cleaned,
                       scores=observations, events=list(events.values()))
         write(args.output / 'report.json', report)
         print(json.dumps({k: v for k, v in report.items() if k not in ('events', 'scores')}))
@@ -225,6 +277,7 @@ if __name__ == '__main__':
     parser.add_argument('--partner-ingredient', help='Give human P1 one raw portion in an auto-assist trial')
     parser.add_argument('--partner-handoff', action='store_true', help='Let P1 leave that portion on a board after one delivery')
     parser.add_argument('--fire', action='store_true', help='Ignite one cooker during work and verify the kitchen is clear')
+    parser.add_argument('--spoil', action='store_true', help='Ruin a cooking batch and verify disposal in the same vessel')
     parser.add_argument('--pause', action='store_true')
     parser.add_argument('--full-round', action='store_true',
                         help='Continue beyond the delivery target and require natural release at round end')

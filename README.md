@@ -79,7 +79,9 @@ python3 scripts/native_simulator.py --runtime .local/auto-test stop
 Use a fresh output directory for each audit. `report.json` records the
 game server's delivery count. `trace.ndjson` captures the individual jobs
 and resource claims used to check for conflicts. Add `--full-round --timeout
-350` to the audit to check automatic release at round end. For a human
+350` to the audit to check automatic release at round end. Use `--spoil`
+in a kitchen with a cooker and a bin to ruin one active batch and check
+that the same utensil is emptied and any resulting fire is out. For a human
 handoff trial, start with `--auto-assist --level s_sushi_1_1` and use
 `--level s_sushi_1_1 --partner-ingredient SushiFish --partner-handoff --pause`
 in place of the fire trial options.

@@ -11,7 +11,7 @@ from unittest.mock import patch
 
 SCRIPTS = Path(__file__).resolve().parents[1] / 'scripts'
 sys.path.insert(0, str(SCRIPTS))
-from autonomy_audit import server_score, used_handoff, validate
+from autonomy_audit import active_batch, server_score, used_handoff, validate
 
 
 class ModeTests(unittest.TestCase):
@@ -70,6 +70,29 @@ class AutonomyAuditTests(unittest.TestCase):
         self.assertEqual(server_score(frame), {'TotalSuccessfulDeliveries': 5})
         with self.assertRaises(RuntimeError):
             server_score({**frame, 'role': 'client'})
+
+    def test_spoiling_requires_an_owned_active_batch(self):
+        chef = self.actor(1, 'ticket')
+        chef['action']['details']['assembly']['stages'] = [{'operation': 'cook', 'vesselInstanceId': 5}]
+        team = {'agents': [chef]}
+        state = {'CookingStateMessage.m_cookingState': 'Progressing', 'CookingStateMessage.m_cookingProgress': 1}
+        contents = ['food']
+        def component(kind, **data):
+            return {'type': kind, 'adapters': {kind: {'fields': data}}}
+        frame = {'objects': [{'unityInstanceId': 5, 'components': [
+            component('ServerCookingHandler', m_ServerData={'fields': state}),
+            component('ServerIngredientContainer', m_contents=contents)]}]}
+        self.assertIsNone(active_batch(frame, team))
+        chef['reservations'] = [5]
+        self.assertEqual(active_batch(frame, team), 5)
+        chef['heldId'] = 5
+        self.assertIsNone(active_batch(frame, team))
+        chef['heldId'] = None
+        state['CookingStateMessage.m_cookingState'] = 'Completed'
+        self.assertIsNone(active_batch(frame, team))
+        state['CookingStateMessage.m_cookingState'] = 'Progressing'
+        contents.clear()
+        self.assertIsNone(active_batch(frame, team))
 
     def test_handoff_requires_exact_portion_and_verified_successor(self):
         chef = self.actor(2, 'ticket')
