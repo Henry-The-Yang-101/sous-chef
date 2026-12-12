@@ -261,6 +261,14 @@ internal static partial class Program
         delivery = w.Tasks.Choices(w.Chef, orders, new HashSet<string>(), false).Single(job => job.Support != null);
         Check(delivery.Request.Player == 1 && delivery.Request.Items.Single().Preparation == "chopped" && delivery.Target == w.Target,
             "the board chef prepares and returns the observed portion");
+        Check(delivery.SharedBoard, "a prepared handoff can finish on a board that becomes shared");
+        first.UpdateRoutes(floor, new[] { window, w.Target }, true, 1.6f);
+        second.UpdateRoutes(remote, new[] { source, w.Target }, true, 1.6f);
+        var ready = SpawnAssemblyIngredient(w, root.GetComponent<WorkableItem>().Next);
+        w.Target.GetComponent<ServerAttachStation>().Item = ready;
+        Check(first.Divided && !w.Tasks.Choices(w.Chef, orders, new HashSet<string>(), false).Any(job => job.Support != null),
+            "a shared chopped portion needs neither an extra pickup nor a return pass");
+        second.UpdateRoutes(remote, new[] { w.Target }, true, 2);
         first.UpdateRoutes(floor, new[] { w.Target, source }, true, 2);
         Check(!first.Divided && !w.Tasks.Choices(w.Chef, orders, new HashSet<string>(), false).Any(job => job.Support != null),
             "shared stations retire a temporary division");

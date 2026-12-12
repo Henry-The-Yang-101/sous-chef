@@ -223,7 +223,11 @@ namespace SousChef.Plugin.Actions
                         !source.Supply && source.Item != ActionObservations.Held(chef) &&
                         (Area.OtherSide(source.Source) || !Area.OwnSide(source.Source) &&
                             !Reachable(source.Source) && !navigation.SharesCurrentSupport(source.Source))) continue;
-                    if (!prepare && chop && source.Item.GetComponent<WorkableItem>() == null) continue;
+                    // A completed portion on a shared board is already at
+                    // its destination. Picking it back up makes the other
+                    // chef chase a moving ingredient and starts a pass loop.
+                    if (existing != null && existing.Item.GetComponent<WorkableItem>() == null &&
+                        (consumer.OwnSide(existing.Source) || !prepare && chop)) continue;
                     return IngredientJob(order, need, entry, source.Source, prepare, teammate || prepare ? 2 : 3,
                         prepare ? "return_prepared_ingredient" : chop ? "pass_to_chopping_board" : "pass_to_processor");
                 }
@@ -251,9 +255,7 @@ namespace SousChef.Plugin.Actions
                     bool occupied;
                     var board = Board(entry.Item, out occupied, true);
                     if (board == null || !Area.Peer.OwnSide(board)) continue;
-                    var job = IngredientJob(order, need, entry, entry.Source, true, 3, "prepare_on_shared_board");
-                    job.SharedBoard = true;
-                    return job;
+                    return IngredientJob(order, need, entry, entry.Source, true, 3, "prepare_on_shared_board");
                 }
             }
             return null;
@@ -265,6 +267,7 @@ namespace SousChef.Plugin.Actions
             var job = Duty("prepare_near_player", source, priority);
             job.Support = order;
             job.Portion = need.Goal;
+            job.SharedBoard = chop;
             job.Request.Player = Area.Peer.Player;
             job.Request.Items.Add(new PreparationRequest { Selector = supply.IngredientId,
                 Preparation = chop ? "chopped" : "raw", Quantity = 1 });
