@@ -69,7 +69,12 @@ namespace SousChef.Plugin.Navigation
                 // A stationary receiver can start moving during the send
                 // animation. Expire a missed departure instead of indefinitely
                 // blocking a newly fixed exit.
-                if (!CrossesGap || currentStop == null) return null;
+                if (!CrossesGap) return null;
+                // On a stop-and-go receiver, the first moving frame can
+                // have almost zero speed. The stop has ended regardless.
+                // Continuously moving receivers still use projected support.
+                if (stops.Count != 0 && restingSince < 0) return 0;
+                if (currentStop == null) return null;
                 float remaining = currentStop.Duration - (lastAttachTime - restingSince);
                 return remaining >= -.25f ? (float?)Mathf.Max(0, remaining) : null;
             }

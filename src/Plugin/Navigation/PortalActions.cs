@@ -87,6 +87,17 @@ namespace SousChef.Plugin.Navigation
             if (!physics.PortalEntry(physics.Position, activePortal))
             { Stop("teleport_entry_blocked"); return; }
             if (YieldAtPortal(activePortal, commandMilliseconds)) return;
+            Vector3 position = physics.Position, direction = activePortal.Entry - position; direction.y = 0;
+            float speed = physics.Speed(chef.GroundCollider), x, z;
+            // Turning back into a recently used portal can itself arm the
+            // trigger. Check the landing before turning or walking into it.
+            if (CoordinatedWalking && speed > 0 &&
+                !physics.ProjectedLandingClear(activePortal, direction.magnitude / speed + Time.deltaTime))
+            {
+                portalPhase = "waiting_portal_landing";
+                Trace(portalPhase, activePortal.Entry, Vector3.zero);
+                move(Vector3.zero, commandMilliseconds); return;
+            }
             if (!activePortal.Ready(chef))
             {
                 portalPhase = "waiting_portal";
@@ -106,19 +117,10 @@ namespace SousChef.Plugin.Navigation
                 portalBrakeFrames--; Trace("portal_braking", activePortal.Entry, Vector3.zero);
                 move(Vector3.zero, commandMilliseconds); return;
             }
-            Vector3 position = physics.Position, direction = activePortal.Entry - position; direction.y = 0;
             if (direction.magnitude < .06f)
             { move(Vector3.zero, commandMilliseconds); return; }
             Vector3 drift = chef.WindReceiver == null ? Vector3.zero : chef.WindReceiver.GetVelocity();
             if (chef.SurfaceMovable != null) drift += chef.SurfaceMovable.GetVelocity();
-            float speed = physics.Speed(chef.GroundCollider), x, z;
-            if (CoordinatedWalking && speed > 0 &&
-                !physics.ProjectedLandingClear(activePortal, direction.magnitude / speed + Time.deltaTime))
-            {
-                portalPhase = "waiting_portal_landing";
-                Trace(portalPhase, activePortal.Entry, Vector3.zero);
-                move(Vector3.zero, commandMilliseconds); return;
-            }
             if (!WalkingSteering.Direction(direction.x, direction.z, drift.x, drift.z, speed, out x, out z))
             { Stop("flow_prevents_walking"); return; }
             Vector3 input = new Vector3(x, 0, z);

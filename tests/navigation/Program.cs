@@ -1199,7 +1199,13 @@ internal static class Program
         Check(physics.ProjectedLandingClear(link,.2f), "early in a known stop the arrival fits");
         ObserveExit(dock,9);
         Check(!physics.ProjectedLandingClear(link,.2f), "wait when the stationary receiver is due to depart over a gap");
-        ObserveExit(dock,16);
+        ObserveExit(dock,8);
+        ObserveExit(dock+Vector3.forward*.01f,1);
+        Check(!physics.ProjectedLandingClear(link,.2f), "slow initial acceleration cannot open an unsafe departure window");
+        ObserveExit(dock+Vector3.forward*3,4);
+        ObserveExit(dock,4);
+        Check(physics.ProjectedLandingClear(link,.2f), "a new arrival reopens the safe entry window");
+        ObserveExit(dock,24);
         Check(physics.ProjectedLandingClear(link,.2f), "a changed schedule cannot permanently close a safe stationary exit");
 
         w=PortalWorld(out a,out b); station=w.AddStation(); station.transform.position=new Vector3(12,0,0);
