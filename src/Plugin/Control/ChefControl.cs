@@ -87,7 +87,8 @@ namespace SousChef.Plugin.Control
         private bool Autonomous { get { return team != null && !team.stopped && scheme != null || kitchenEnabled || navigation.Action.State == "navigating" || interactions.Run.Running || logistics.Run.Running || tasks.Run.Running; } }
         private bool PreservingSuspension(string reason)
         {
-            return Autonomous && (reason == "paused" || reason == "game_unfocused" || reason == "input_suppressed");
+            return Autonomous && (reason == "paused" || reason == "game_unfocused" || reason == "input_suppressed" ||
+                reason == "native_transport");
         }
         private readonly bool traceInput = Environment.GetEnvironmentVariable("SOUS_CHEF_NAV_TRACE") == "1";
         private readonly System.Collections.Generic.Queue<object> inputTrace = new System.Collections.Generic.Queue<object>();
@@ -257,6 +258,11 @@ namespace SousChef.Plugin.Control
             if (target == null) return "player" + PlayerNumber + "_absent_or_ambiguous";
             var provider = target.GetComponent<PlayerIDProvider>();
             if (provider == null || provider.GetID() != seat || config == null || !config.IsLocal()) return "player" + PlayerNumber + "_not_local";
+            // A moving portal can take the chef before the planned entry
+            // step, even during a yield. Let the game's animation finish
+            // with neutral input while keeping the ticket and exact cargo.
+            if (team != null && target.ControlScheme != null && target.ControlScheme.Player == seat &&
+                PortalLink.Travelling(target) && !navigation.NativeTeleportInProgress(target)) return "native_transport";
             if ((!target.enabled && !navigation.NativeTeleportInProgress(target)) || !target.gameObject.activeInHierarchy || target.ControlScheme == null ||
                 target.ControlScheme.Player != seat) return "player" + PlayerNumber + "_not_ready";
             if (target.m_bRespawning) return "input_suppressed";
