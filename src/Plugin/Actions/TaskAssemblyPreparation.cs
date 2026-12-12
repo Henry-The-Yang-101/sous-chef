@@ -13,14 +13,38 @@ namespace SousChef.Plugin.Actions
             public AssembledDefinitionNode Goal;
         }
 
+        // Native discovery also finds the individual plates inside a stack.
+        // Only the exposed plate can be picked up, through the stack's holder.
+        private readonly HashSet<GameObject> stackedPlates = new HashSet<GameObject>();
+        private void ObservePlateStacks()
+        {
+            stackedPlates.Clear();
+            foreach (var entry in inventory.Items)
+            {
+                if (entry.Supply || entry.Item == null || entry.Item.GetComponent<CleanPlateStack>() == null) continue;
+                var stack = entry.Item.GetComponent<ServerStack>();
+                if (stack == null) continue;
+                foreach (GameObject plate in ActionObservations.Read<System.Collections.IList>(stack, "m_stackItems"))
+                    stackedPlates.Add(plate);
+            }
+            if (assembly.Base != null && stackedPlates.Contains(assembly.Base) && AssemblyEntry(assembly.Base) == null)
+            {
+                // A new return can cover the previously selected empty plate.
+                if (assembly.Root.Vessel == assembly.Base) assembly.Root.Vessel = null;
+                if (assembly.Plating != null) { assembly.Stages.Remove(assembly.Plating); assembly.Plating = null; }
+                assembly.Base = null;
+            }
+        }
+
         private void RefreshAssemblyResources()
         {
             if (!assembly.Automatic) return;
+            ObservePlateStacks();
             // Keep acquired identities and stage ownership. Newly observed stock
             // (including conveyor arrivals) becomes eligible without restarting.
             foreach (var entry in inventory.Items)
             {
-                if (entry.Item == null) continue;
+                if (entry.Item == null || stackedPlates.Contains(entry.Item)) continue;
                 if (entry.Supply)
                 {
                     if (UsefulAssemblyIngredient(entry.Item) && !assembly.Supplies.Contains(entry.Source)) assembly.Supplies.Add(entry.Source);

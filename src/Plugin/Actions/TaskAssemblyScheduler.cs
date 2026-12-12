@@ -236,15 +236,21 @@ namespace SousChef.Plugin.Actions
                 else if (!stage.Processing || !completeInputs)
                 {
                     var source = AssemblySource(stage, probeUnknown);
-                    if (entry.Holder == null || !(Counter(entry.Holder) || stage.Processing && stage.Mixing && ProcessingStationFor(stage, entry.Holder)) || TaskNative.Component<ServerConveyorStation>(entry.Holder) != null)
+                    // Load the last ingredient directly on a compatible live
+                    // processor. Do not start heating an incomplete recipe.
+                    bool inPlace = stage.Processing && ProcessingStationFor(stage, entry.Holder) &&
+                        (stage.Mixing || Coordinated && source != null && RecipeProof.Equal(RecipeProof.Combine(current, RecipeProof.Composition(source.Item)), stage.Inputs) &&
+                            LogisticsChecks.AcceptsPlacement(chef, source.Item, entry.Holder));
+                    if (entry.Holder == null || entry.Item != stage.Vessel || !(Counter(entry.Holder) || inPlace) ||
+                        TaskNative.Component<ServerConveyorStation>(entry.Holder) != null)
                     {
                         // Leave empty cookware on its appliance until a usable
                         // ingredient exists. Staging every empty vessel first
                         // can occupy the very boards needed to prepare inputs.
-                        if (source != null || !RecipeProof.Empty(current))
+                        if (source != null || !RecipeProof.Empty(current) || entry.Item != stage.Vessel || ActionObservations.Held(chef) == stage.Vessel)
                         {
                             var counter = AssemblyParking(stage.Vessel, probeUnknown);
-                            if (counter != null) return MoveAssembly(stage, entry, counter);
+                            if (counter != null && !Foreign(entry.Source)) return MoveAssembly(stage, entry, counter);
                         }
                     }
                     else
@@ -413,6 +419,9 @@ namespace SousChef.Plugin.Actions
             Func<bool> valid = () => StageFits(stage);
             string operation = job.Operation;
             var before = StageContents(stage); var addition = RecipeProof.Composition(item);
+            if (operation == "pick_up" && stackedPlates.Contains(item))
+                valid = () => StageFits(stage) && ActionObservations.Receiver(target) != null &&
+                    ActionObservations.Receiver(target).GetComponent<ServerStack>()?.InspectTopOfStack() == item;
             if (operation == "pick_component")
             {
                 var entry = AssemblyEntry(item); if (entry == null) yield break;

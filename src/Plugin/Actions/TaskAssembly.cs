@@ -12,6 +12,7 @@ namespace SousChef.Plugin.Actions
 
         private string BindAssembly()
         {
+            stackedPlates.Clear();
             var allocation = request.Assembly;
             if (allocation == null || request.Repetitions != 1 || allocation.Bases.Count == 0 && !allocation.Automatic) return "invalid_assembly_allocation";
             var schedule = new AssemblySchedule { Automatic = allocation.Automatic };
@@ -49,7 +50,7 @@ namespace SousChef.Plugin.Actions
                 // Native additions/conveyors can destroy a cached item between
                 // observation and the next pre-press heat check.
                 if (entry.Item == null || entry.Supply || entry.InUse) continue;
-                if (System.Object.ReferenceEquals(entry.Item, item)) return entry;
+                if (System.Object.ReferenceEquals(entry.Item, item) && !stackedPlates.Contains(item)) return entry;
                 var stack = entry.Item.GetComponent<ServerStack>();
                 if (stack != null && entry.Item.GetComponent<CleanPlateStack>() != null && System.Object.ReferenceEquals(stack.InspectTopOfStack(), item)) return entry;
             }

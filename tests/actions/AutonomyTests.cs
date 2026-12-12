@@ -39,5 +39,26 @@ internal static partial class Program
             "two completed matching plates cover two actual tickets");
         Check(w.Tasks.Start(w.Chef, 0, new ControlCommand { Operation = "task", Task = request }) == "invalid_task_owner",
             "invalid task lease cannot produce a false admission");
+
+        w = new World();
+        var rack = w.Delivery();
+        rack.Add(new Pickup());
+        var bottom = AssemblyPlate(w, rack);
+        var top = AssemblyPlate(w, rack);
+        var stack = new GameObject("clean stack");
+        stack.Add(new CleanPlateStack());
+        stack.Add(new ServerStack()).m_stackItems.AddRange(new[] { bottom, top });
+        stack.Add(new Pickup());
+        rack.GetComponent<ServerAttachStation>().Item = stack;
+        var food = AssemblyFood(w, w.Target, "fish");
+        w.Delivery();
+        request = AssemblyJob(w, new[] { bottom, top }, new[] { food }, Leaf("fish"));
+        request.Assembly.Bases.Clear();
+        request.Assembly.Components.Clear();
+        StartAssembly(w, request);
+        for (int i = 0; i < 10 && !w.Skills.Run.Running; i++) w.Tick(.1f);
+        Check(w.Tasks.Owns(top) && !w.Tasks.Owns(bottom) && w.Tasks.IntendedTarget == rack && w.Skills.Run.Operation == "pick_up",
+            "a returned stack must first dispense its exposed plate through the rack, never a buried plate");
+        w.Tasks.Cancel("test");
     }
 }
