@@ -62,6 +62,18 @@ internal static partial class Program
         var other = AssemblyPlate(w, w.Delivery(), Leaf("fish"));
         Check(TaskActions.CoveredOrders(orders, new[] { plate, other }, assigned).Count == 2,
             "two completed matching plates cover two actual tickets");
+        carrier.Item = plate;
+        work.Observe(new[] { partner }, orders, assigned);
+        Check(work.Covers(orders[1].Id) && !work.Covers(order.Id) &&
+            TaskActions.CoveredOrders(orders, new[] { plate }, assigned, work).Count == 0,
+            "the human's finished plate covers the free ticket once, preserving an active matching assembly");
+        work.Observe(new[] { partner }, orders);
+        Check(work.Covers(orders[1].Id) && TaskActions.CoveredOrders(orders, new[] { plate, other }, assigned, work).SetEquals(assigned),
+            "a held meal keeps its ticket while a second plate covers the other copy");
+        work.Observe(new[] { partner }, new List<AssemblyOrder> { order }, assigned);
+        Check(work.Covers(order.Id) && !work.Covers(orders[1].Id), "the human meal replaces redundant work when only one ticket remains");
+        carrier.Item = null;
+        work.Observe(new[] { partner }, orders);
         Check(w.Tasks.Start(w.Chef, 0, new ControlCommand { Operation = "task", Task = request }) == "invalid_task_owner",
             "invalid task lease cannot produce a false admission");
 

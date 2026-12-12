@@ -214,8 +214,11 @@ namespace SousChef.Plugin.Control
                 if (cooks.Count > 1)
                     foreach (var cook in cooks)
                         cook.Planner.Area.Observe(cook.Control.unavailable == null ? cook.Control.target : null, cook.Control.navigation);
-                partners.Observe(primary.localTeammates.FindAll(player => !cooks.Exists(cook => cook.Control.target == player)), orders);
                 var taken = new HashSet<string>();
+                foreach (var cook in cooks)
+                    if (cook.Choice != null && cook.Control.tasks.Run.Running) taken.Add(cook.Choice.Key);
+                partners.Observe(primary.localTeammates.FindAll(player => !cooks.Exists(cook => cook.Control.target == player)), orders, taken);
+                taken.Clear();
                 foreach (var cook in cooks)
                 {
                     if (cook.Choice == null) continue;

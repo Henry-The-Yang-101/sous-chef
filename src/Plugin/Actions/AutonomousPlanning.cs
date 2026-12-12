@@ -58,18 +58,20 @@ namespace SousChef.Plugin.Actions
         // Match each plate, including one already on its way to the window,
         // against at most one ticket. Prefer unassigned copies of the recipe.
         internal static HashSet<string> CoveredOrders(List<AssemblyOrder> orders, IEnumerable<GameObject> plates,
-            HashSet<string> assigned)
+            HashSet<string> assigned, PartnerWork partners = null)
         {
             var covered = new HashSet<string>();
             var seen = new HashSet<GameObject>();
             foreach (var plate in plates)
             {
-                if (plate == null || !seen.Add(plate) || plate.GetComponent<ServerPlate>() == null || LogisticsInventory.Empty(plate)) continue;
+                if (plate == null || !seen.Add(plate) || partners != null && partners.Uses(plate) ||
+                    plate.GetComponent<ServerPlate>() == null || LogisticsInventory.Empty(plate)) continue;
                 var contents = RecipeProof.Composition(plate);
                 AssemblyOrder best = null;
                 foreach (var order in orders)
                 {
-                    if (covered.Contains(order.Id) || !AssemblyResources.PlateFits(order, plate, contents) ||
+                    if (covered.Contains(order.Id) || partners != null && partners.Covers(order.Id) ||
+                        !AssemblyResources.PlateFits(order, plate, contents) ||
                         !RecipeProof.Equal(contents, order.Goal)) continue;
                     if (best == null || assigned.Contains(best.Id) && !assigned.Contains(order.Id) ||
                         assigned.Contains(best.Id) == assigned.Contains(order.Id) && order.Ticket.Remaining < best.Ticket.Remaining)
@@ -176,7 +178,7 @@ namespace SousChef.Plugin.Actions
                     bool clean = inventory.Items.Exists(item => item.CleanPlate && !item.InUse && !Foreign(LogisticsChecks.Payload(item)));
                     choices.Add(Duty("wash_dishes", sink, clean ? 3 : 1));
                 }
-                var covered = CoveredOrders(orders, VisibleMeals(), assigned);
+                var covered = CoveredOrders(orders, VisibleMeals(), assigned, Partners);
                 foreach (var order in orders)
                 {
                     if (assigned.Contains(order.Id) || covered.Contains(order.Id) || Partners != null && Partners.Covers(order.Id)) continue;

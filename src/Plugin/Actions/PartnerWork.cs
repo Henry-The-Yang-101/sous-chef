@@ -13,13 +13,14 @@ namespace SousChef.Plugin.Actions
         private readonly Dictionary<string, List<AssembledDefinitionNode>> committed =
             new Dictionary<string, List<AssembledDefinitionNode>>();
         private readonly HashSet<string> claimed = new HashSet<string>();
+        private readonly Dictionary<GameObject, string> allocation = new Dictionary<GameObject, string>();
         private readonly List<object> evidence = new List<object>();
 
         internal bool Uses(GameObject item) { return item != null && busy.Contains(item); }
         internal bool Covers(string ticket) { return claimed.Contains(ticket); }
         internal object Describe() { return evidence.ToArray(); }
 
-        internal void Observe(IEnumerable<PlayerControls> partners, List<AssemblyOrder> tickets)
+        internal void Observe(IEnumerable<PlayerControls> partners, List<AssemblyOrder> tickets, HashSet<string> assigned = null)
         {
             busy.Clear(); committed.Clear(); claimed.Clear(); evidence.Clear();
             foreach (var player in partners)
@@ -30,26 +31,36 @@ namespace SousChef.Plugin.Actions
                 if (interaction != null)
                 {
                     busy.Add(interaction.gameObject);
-                    Allocate(ActionObservations.Occupant(interaction.gameObject), tickets);
+                    Allocate(ActionObservations.Occupant(interaction.gameObject), tickets, assigned);
                 }
-                Allocate(ActionObservations.Held(player), tickets);
+                Allocate(ActionObservations.Held(player), tickets, assigned);
             }
+            foreach (var item in new List<GameObject>(allocation.Keys))
+                if (item == null || !busy.Contains(item)) allocation.Remove(item);
         }
-        private void Allocate(GameObject item, List<AssemblyOrder> tickets)
+        private void Allocate(GameObject item, List<AssemblyOrder> tickets, HashSet<string> assigned)
         {
             if (item == null || !busy.Add(item) || TaskNative.Burnt(item)) return;
             bool plate = item.GetComponent<ServerPlate>() != null;
             var contents = plate ? RecipeProof.Composition(item) : AssemblyPreparation.Composition(item);
             if (contents == null || RecipeProof.Empty(contents)) return;
+            // An exact meal beats a compatible partial dish. Preserve a
+            // continuing contribution across planning ticks, and give fresh
+            // work to an unassigned copy before interrupting a teammate.
+            string previous;
+            allocation.TryGetValue(item, out previous);
+            AssemblyOrder best = null;
+            int bestRank = int.MaxValue;
             foreach (var order in tickets)
             {
                 if (claimed.Contains(order.Id)) continue;
+                bool exact = RecipeProof.Equal(contents, order.Goal);
+                int rank = (exact ? 0 : 4) + (order.Id == previous ? 0 : 2) +
+                    (assigned != null && assigned.Contains(order.Id) ? 1 : 0);
+                if (rank >= bestRank) continue;
                 if (plate)
                 {
                     if (!AssemblyResources.PlateFits(order, item, contents)) continue;
-                    // Complete plates are matched once by CoveredOrders.
-                    if (RecipeProof.Equal(contents, order.Goal)) return;
-                    claimed.Add(order.Id);
                 }
                 else
                 {
@@ -64,14 +75,22 @@ namespace SousChef.Plugin.Actions
                         int at = parts.FindIndex(value => RecipeProof.Equal(part, value));
                         if (at >= 0) parts.RemoveAt(at);
                     }
-                    if (!parts.Exists(part => RecipeProof.Equal(part, contents))) continue;
-                    reserved.Add(contents);
-                    committed[order.Id] = reserved;
-                    if (RecipeProof.Equal(contents, order.Goal)) claimed.Add(order.Id);
+                    if (!exact && !parts.Exists(part => RecipeProof.Equal(part, contents))) continue;
                 }
-                evidence.Add(Json.Object("order", order.Id, "item", item.name, "instanceId", item.GetInstanceID()));
-                break;
+                best = order;
+                bestRank = rank;
             }
+            if (best == null) { allocation.Remove(item); return; }
+            allocation[item] = best.Id;
+            if (plate || RecipeProof.Equal(contents, best.Goal)) claimed.Add(best.Id);
+            if (!plate)
+            {
+                List<AssembledDefinitionNode> portions;
+                if (!committed.TryGetValue(best.Id, out portions)) committed[best.Id] = portions = new List<AssembledDefinitionNode>();
+                portions.Add(contents);
+            }
+            evidence.Add(Json.Object("order", best.Id, "item", item.name, "instanceId", item.GetInstanceID(),
+                "coversOrder", claimed.Contains(best.Id)));
         }
 
         internal void Credit(string ticket, List<AssembledDefinitionNode> stock)
