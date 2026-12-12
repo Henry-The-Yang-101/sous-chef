@@ -40,7 +40,7 @@ namespace SousChef.Plugin.Navigation
 
         private void ResetPlayerYield()
         {
-            yieldingPlayer = false;
+            yieldingPlayer = false; blockedBy = null;
             yieldSide = Vector3.zero;
             yieldSideUntil = 0;
             stationaryBlocker = null;
@@ -98,6 +98,7 @@ namespace SousChef.Plugin.Navigation
             if (committed && TryYieldStep(position, yieldSide, drift, speed, window, milliseconds))
                 return true;
             if (float.IsPositiveInfinity(blockerDistance)) return false;
+            ObserveBlocker(blocker.Player, planned);
             if (blocker.Moving || stationaryBlocker != blocker.Player) stationaryBlocker = null;
             bool occupiedStance = !blocker.Moving && (blocker.Offset - remaining).sqrMagnitude < blocker.Clearance * blocker.Clearance;
             bool canHold = CanHoldPosition(position, holding, window);

@@ -18,8 +18,21 @@ namespace SousChef.Plugin.Actions
     internal sealed partial class TaskActions
     {
         internal bool Coordinated { get; set; }
+        internal PartnerWork Partners { get; set; }
+        internal System.Func<AssemblyOrder, AssemblyOrder> Replacement { get; set; }
+
+        private bool ContinueOrder()
+        {
+            if (assembly.Order.Live) return true;
+            var replacement = Replacement == null ? null : Replacement(assembly.Order);
+            if (replacement == null) return false;
+            assembly.Order = replacement;
+            request.Assembly.Order = replacement.Id;
+            assembly.Record("equivalent_ticket_reassigned");
+            return true;
+        }
         internal long Steps { get { return verifiedInteractions; } }
-        internal bool CanReassign { get { return !navigation.NativeTeleportInProgress(chef) && (!childStarted || child.CanRetry); } }
+        internal bool CanReassign { get { return restoration == null && !navigation.NativeTeleportInProgress(chef) && (!childStarted || child.CanRetry); } }
         internal GameObject IntendedTarget { get { return step == null ? null : step.Target; } }
         internal bool Reserves(GameObject item)
         {
@@ -163,7 +176,7 @@ namespace SousChef.Plugin.Actions
                 var covered = CoveredOrders(orders, VisibleMeals(), assigned);
                 foreach (var order in orders)
                 {
-                    if (assigned.Contains(order.Id) || covered.Contains(order.Id)) continue;
+                    if (assigned.Contains(order.Id) || covered.Contains(order.Id) || Partners != null && Partners.Covers(order.Id)) continue;
                     var choice = QuoteOrder(order);
                     if (choice != null) choices.Add(choice);
                 }

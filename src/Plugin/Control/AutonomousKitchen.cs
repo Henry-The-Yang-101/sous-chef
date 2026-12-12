@@ -9,6 +9,8 @@ namespace SousChef.Plugin.Control
     internal sealed partial class ChefControl
     {
         private AutonomousKitchen team;
+        private bool makingSpace;
+        private int InternalOwner { get { return Int32.MaxValue - PlayerNumber; } }
 
         // The bridge owns one round-scoped dispatcher. Only the normal P2
         // endpoint can observe or stop it. No additional network input path.
@@ -20,15 +22,17 @@ namespace SousChef.Plugin.Control
                 public TaskActions Planner;
                 public KitchenChoice Choice;
                 public long Steps;
-                public float LastProgress;
+                public float LastProgress, LastMovement, PassingUntil;
+                public Vector3 LastPosition;
                 public readonly Dictionary<string, float> RetryAfter = new Dictionary<string, float>();
             }
             private readonly List<Cook> cooks = new List<Cook>();
             private readonly ChefControl primary;
+            private readonly PartnerWork partners = new PartnerWork();
             private readonly Queue<object> events = new Queue<object>();
             private long round, sequence;
             internal bool stopped;
-            private float nextPlan, elapsed;
+            private float nextPlan, elapsed, nextPass;
             private string error;
 
             internal AutonomousKitchen(ChefControl control, bool pair)
@@ -44,8 +48,23 @@ namespace SousChef.Plugin.Control
             }
             private TaskActions NewTask(ChefControl control, InteractionActions child)
             {
-                var task = new TaskActions(control.navigation, child, control.Buttons, control.FinishLogistics) { Coordinated = true };
+                var task = new TaskActions(control.navigation, child, control.Buttons, control.FinishLogistics) { Coordinated = true, Partners = partners };
+                task.Replacement = previous => {
+                    // Native scoring consumes the oldest matching ticket, which
+                    // may differ from the one whose plate just reached the window.
+                    foreach (var next in AssemblyOrders.Observe())
+                    {
+                        if (next.Controller != previous.Controller || next.Recipe != previous.Recipe || partners.Covers(next.Id) ||
+                            cooks.Exists(other => other.Choice != null && other.Choice.Key == next.Id)) continue;
+                        var owner = cooks.Find(cook => cook.Control == control);
+                        if (owner == null || owner.Choice == null) return null;
+                        Record(owner, "retargeted", next.Id);
+                        return next;
+                    }
+                    return null;
+                };
                 task.ReservedByOther = (requester, item) => {
+                    if (partners.Uses(item)) return true;
                     foreach (var other in cooks)
                         if (other.Control != control && other.Control.tasks.Reserves(item)) return true;
                     return false;
@@ -75,18 +94,18 @@ namespace SousChef.Plugin.Control
                         "position", target == null ? null : Values.Vector(target.transform.position),
                         "held", item == null ? null : item.name, "heldId", item == null ? null : (object)item.GetInstanceID(),
                         "target", destination == null ? null : destination.name, "targetId", destination == null ? null : (object)destination.GetInstanceID(),
-                        "job", cook.Choice == null ? null : cook.Choice.Key, "action", cook.Choice == null ? null : control.tasks.Describe(),
+                        "makingSpace", control.makingSpace, "job", cook.Choice == null ? null : cook.Choice.Key, "action", cook.Choice == null ? null : control.tasks.Describe(),
                         "navigation", control.navigation.Action.Reason, "stalledSeconds", cook.Choice == null ? 0 : elapsed - cook.LastProgress));
                 }
                 return Json.Object("mode", cooks.Count == 2 ? "auto" : "auto-assist", "stopped", stopped,
-                    "error", error, "agents", agents, "events", events.ToArray());
+                    "error", error, "partners", partners.Describe(), "agents", agents, "events", events.ToArray());
             }
 
             internal void Tick(KitchenGate gate)
             {
                 if (gate.InRound && gate.Role == "host" && (primary.flow != gate.Flow || !primary.localRound))
                 {
-                    stopped = false; events.Clear(); sequence = 0; elapsed = nextPlan = 0; error = null;
+                    stopped = false; events.Clear(); sequence = 0; elapsed = nextPlan = nextPass = 0; error = null;
                     foreach (var cook in cooks) { cook.RetryAfter.Clear(); cook.Choice = null; cook.Planner.Reset("new_round"); }
                 }
                 foreach (var cook in cooks) cook.Control.Tick(gate);
@@ -97,13 +116,24 @@ namespace SousChef.Plugin.Control
                     var control = cook.Control;
                     if (control.unavailable != null)
                     {
-                        if (!control.PreservingSuspension(control.unavailable))
+                        if (control.unavailable == "paused" || control.unavailable == "game_unfocused") return;
+                        if (!control.PreservingSuspension(control.unavailable) && cook.Choice != null)
+                        {
+                            Record(cook, "interrupted", control.unavailable);
+                            cook.Choice = null;
+                        }
+                        // Never start P1 in a single-player, ambiguous or remote
+                        // session. A temporary respawn only affects its own seat.
+                        if (control.target == null || control.config == null || !control.config.IsLocal())
+                        {
                             foreach (var member in cooks)
                             {
                                 member.Control.Revoke("waiting_for_local_chefs");
                                 member.Choice = null;
                             }
-                        return;
+                            return;
+                        }
+                        cook.LastProgress = elapsed;
                     }
                 }
                 elapsed += Time.unscaledDeltaTime;
@@ -118,14 +148,64 @@ namespace SousChef.Plugin.Control
                 }
             }
 
+            private void ResolveTraffic()
+            {
+                foreach (var cook in cooks)
+                {
+                    var control = cook.Control;
+                    if (!control.makingSpace || control.unavailable != null) continue;
+                    if (elapsed < cook.PassingUntil && (control.navigation.Action.State == "navigating" ||
+                        elapsed < cook.PassingUntil - 1.5f)) return;
+                    if (control.navigation.Action.State == "navigating") control.navigation.Stop("passing_timeout");
+                    control.makingSpace = false;
+                    if (control.tasks.Run.Running) control.tasks.Resume();
+                    else { control.lease.Revoke("path_cleared"); control.Restore(); }
+                }
+                if (elapsed < nextPass || cooks.Exists(cook => cook.Control.unavailable != null)) return;
+                foreach (var cook in cooks)
+                {
+                    var control = cook.Control;
+                    foreach (var peer in cooks)
+                    {
+                        var waiting = peer.Control;
+                        Vector3 point;
+                        if (control == waiting || !waiting.navigation.WaitingFor(control.target) ||
+                            control.tasks.Run.Running && !control.tasks.CanReassign ||
+                            !control.navigation.PassingSpace(control.target, waiting.navigation, out point)) continue;
+                        if (control.tasks.Run.Running)
+                        {
+                            if (!control.tasks.Suspend()) continue;
+                            Record(cook, "yielding", "clear_teammate_route");
+                        }
+                        else
+                        {
+                            if (!control.lease.Claim(control.InternalOwner, control.Now, true)) continue;
+                            control.Restore(); control.Install(); control.navigationSequence = 0;
+                        }
+                        control.makingSpace = true;
+                        cook.PassingUntil = elapsed + 2;
+                        nextPass = cook.PassingUntil + .5f;
+                        control.navigation.StartPosition(control.target, control.InternalOwner, waiting.target.gameObject, point);
+                        return;
+                    }
+                }
+            }
+
             private void Plan()
             {
+                ResolveTraffic();
                 var orders = AssemblyOrders.Observe();
+                partners.Observe(primary.localTeammates.FindAll(player => !cooks.Exists(cook => cook.Control.target == player)), orders);
                 var taken = new HashSet<string>();
                 foreach (var cook in cooks)
                 {
                     if (cook.Choice == null) continue;
                     var task = cook.Control.tasks;
+                    if (cook.Control.unavailable != null || cook.Control.makingSpace)
+                    { taken.Add(cook.Choice.Key); continue; }
+                    var position = cook.Control.target.transform.position;
+                    if (Vector3.Distance(position, cook.LastPosition) > .75f)
+                    { cook.LastMovement = elapsed; cook.LastPosition = position; }
                     if (task.Steps != cook.Steps) { cook.Steps = task.Steps; cook.LastProgress = elapsed; }
                     if (!task.Run.Running)
                     {
@@ -133,7 +213,13 @@ namespace SousChef.Plugin.Control
                         if (task.Run.State != "succeeded") cook.RetryAfter[cook.Choice.Key] = elapsed + 2;
                         cook.Choice = null;
                     }
-                    else if (elapsed - cook.LastProgress > 9 && task.CanReassign && !task.ProtectingBatch())
+                    else if (partners.Covers(cook.Choice.Key) && task.CanReassign && !task.ProtectingBatch())
+                    {
+                        Yield(cook, "partner_covering_ticket");
+                        continue;
+                    }
+                    else if (elapsed - cook.LastProgress > 9 && (elapsed - cook.LastMovement > 3 || elapsed - cook.LastProgress > 22) &&
+                        task.CanReassign && (!task.ProtectingBatch() || elapsed - cook.LastProgress > 30))
                     {
                         Yield(cook, "no_verified_progress");
                         continue;
@@ -145,6 +231,7 @@ namespace SousChef.Plugin.Control
                 foreach (var cook in cooks)
                 {
                     var control = cook.Control;
+                    if (control.unavailable != null || control.makingSpace) continue;
                     bool busy = cook.Choice != null;
                     if (busy && (cook.Choice.Request.Assembly == null || !control.tasks.CanReassign ||
                         control.tasks.ProtectingBatch() || ActionObservations.Held(control.target) != null)) continue;
@@ -186,7 +273,7 @@ namespace SousChef.Plugin.Control
                 var control = cook.Control;
                 // Positive run IDs are required by ActionRun. Reserve the high end
                 // of the range, separate from the server's sequential client IDs.
-                int owner = Int32.MaxValue - control.PlayerNumber;
+                int owner = control.InternalOwner;
                 if (!control.lease.Claim(owner, control.Now, true)) return false;
                 control.Restore(); control.Install(); control.navigationSequence = 0;
                 control.interactions = new InteractionActions(control.navigation, control.Buttons, control.FinishInteraction);
@@ -202,7 +289,7 @@ namespace SousChef.Plugin.Control
                     cook.RetryAfter[choice.Key] = elapsed + 1; cook.Choice = null;
                     return false;
                 }
-                cook.Steps = 0; cook.LastProgress = elapsed;
+                cook.Steps = 0; cook.LastProgress = cook.LastMovement = elapsed; cook.LastPosition = control.target.transform.position;
                 Record(cook, "assigned", choice.Offer.Reason);
                 return true;
             }

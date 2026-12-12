@@ -31,6 +31,28 @@ internal static partial class Program
         Check(!w.Tasks.Choices(w.Chef, orders, assigned, false).Any(job => job.Request.Assembly != null),
             "a peer en route to the only dispenser blocks another concurrent pickup");
         w.Tasks.ReservedByOther = null;
+        var human = new GameObject("human");
+        var partner = human.Add(new PlayerControls());
+        var carrier = human.Add(new ServerPlayerAttachmentCarrier());
+        var controls = human.Add(new ClientPlayerControlsImpl_Default());
+        var raw = AssemblyRawPrefab(w, "fish");
+        carrier.Item = raw;
+        var work = new PartnerWork();
+        work.Observe(new[] { partner }, orders);
+        Check(work.Uses(raw) && work.Covers(order.Id) && !work.Covers(orders[1].Id),
+            "one human-held raw portion covers one matching order, not all copies");
+        w.Tasks.Partners = work;
+        Check(w.Tasks.Choices(w.Chef, orders, new HashSet<string>(), false).Single(c => c.Request.Assembly != null).Key == orders[1].Id,
+            "a human preparing one ticket leaves the next copy available");
+        carrier.Item = null;
+        controls.Current = w.Target.GetComponent<ClientInteractable>();
+        w.Target.GetComponent<ServerAttachStation>().Item = raw;
+        work.Observe(new[] { partner }, orders);
+        Check(work.Uses(w.Target) && work.Covers(order.Id), "a human actively chopping reserves the board and expected ingredient");
+        controls.Current = null;
+        w.Target.GetComponent<ServerAttachStation>().Item = null;
+        work.Observe(new[] { partner }, orders);
+        Check(!work.Uses(w.Target) && !work.Covers(order.Id), "abandoned work returns to the planning pool");
         plate.GetComponent<ServerIngredientContainer>().Contents.Add(Leaf("fish"));
         var covered = TaskActions.CoveredOrders(orders, new[] { plate, plate }, assigned);
         Check(covered.SetEquals(new[] { orders[1].Id }), "one completed plate covers one unassigned ticket, even with duplicate observations");
@@ -39,6 +61,21 @@ internal static partial class Program
             "two completed matching plates cover two actual tickets");
         Check(w.Tasks.Start(w.Chef, 0, new ControlCommand { Operation = "task", Task = request }) == "invalid_task_owner",
             "invalid task lease cannot produce a false admission");
+
+        w = new World();
+        plate = AssemblyPlate(w, w.Delivery());
+        var fish = AssemblyFood(w, w.Target, "fish");
+        request = AssemblyJob(w, new[] { plate }, new[] { fish }, Leaf("fish"));
+        request.Assembly.Bases.Clear(); request.Assembly.Components.Clear();
+        order = AssemblyOrders.Observe()[0];
+        tickets = order.Controller.m_activeOrders;
+        tickets.Add(new OrderController.ServerOrderData { ID = new OrderController.OrderID { m_id = 12 }, Remaining = 80,
+            RecipeListEntry = tickets[0].RecipeListEntry });
+        w.Tasks.Replacement = old => AssemblyOrders.Observe().Single();
+        StartAssembly(w, request);
+        tickets.RemoveAt(0);
+        Check(DriveAssembly(w) == 1 && request.Assembly.Order == AssemblyOrders.Observe().Single().Id &&
+            w.Tasks.Run.State == "succeeded", "equivalent live demand can inherit the same plate and request");
 
         w = new World();
         var rack = w.Delivery();

@@ -73,6 +73,7 @@ namespace SousChef.Plugin.Actions
         private List<AssemblyNeed> AssemblyNeeds()
         {
             var ready = new List<AssembledDefinitionNode>();
+            if (Partners != null) Partners.Credit(assembly.Order.Id, ready);
             var seen = new HashSet<GameObject>();
             foreach (var item in assembly.Components.Concat(assembly.Equipment).Concat(
                 assembly.Bases.Where(item => item != null && item.GetComponent<PreparationContainer>() != null)))

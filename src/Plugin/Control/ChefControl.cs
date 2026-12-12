@@ -205,7 +205,15 @@ namespace SousChef.Plugin.Control
             if (reason == null)
                 foreach (var saved in suspendedTasks.Values) saved.Task.ObserveSuspended();
             if (reason == null) TickKitchenSafely();
-            if (reason == null && kitchenError == null) { navigation.Tick(target); if (tasks.Run.Running) tasks.TickChild(); else interactions.Tick(); logistics.Tick(); tasks.Tick(); }
+            if (reason == null && kitchenError == null)
+            {
+                navigation.Tick(target);
+                if (!makingSpace)
+                {
+                    if (tasks.Run.Running) tasks.TickChild(); else interactions.Tick();
+                    logistics.Tick(); tasks.Tick();
+                }
+            }
             else if (observationAllowed) navigation.WarmCatalogue(target);
             if (observationAllowed) navigation.WarmGroundedMap(target);
             // The browser may be in front while the catalogue is observed.
@@ -544,7 +552,7 @@ namespace SousChef.Plugin.Control
             if (scheme.m_dashButton == bridgeDash) scheme.m_dashButton = oldDash;
             scheme = null;
         }
-        private void Revoke(string reason, bool preserveTasks = false) { ClearKitchen(reason, preserveTasks); if (!preserveTasks) ClearSuspendedTasks(reason); suspendedAt = -1; tasks.Cancel(reason); logistics.Cancel(reason); interactions.Cancel(reason); if (navigation.Action.State == "navigating") navigation.Stop(reason); lease.Revoke(reason); Restore(); }
+        private void Revoke(string reason, bool preserveTasks = false) { makingSpace = false; ClearKitchen(reason, preserveTasks); if (!preserveTasks) ClearSuspendedTasks(reason); suspendedAt = -1; tasks.Cancel(reason); logistics.Cancel(reason); interactions.Cancel(reason); if (navigation.Action.State == "navigating") navigation.Stop(reason); lease.Revoke(reason); Restore(); }
         public void Dispose()
         {
             disposed = true;
