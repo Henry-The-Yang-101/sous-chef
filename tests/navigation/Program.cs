@@ -1162,6 +1162,23 @@ internal static class Program
         navigation.Stop("stopped"); Check(!navigation.NativeTeleportInProgress(w.Chef),"stop clears portal control exception");
 
         w=PortalWorld(out a,out b); station=w.AddStation(); station.transform.position=new Vector3(12,0,0);
+        navigation=w.Navigate(station); navigation.CoordinatedWalking=true;
+        a.m_receiveDelay=.5f;
+        a.GetComponent<TeleportalPlayerSender>().m_SenderAnimation.m_CurveTime=.35f;
+        for (int i=0;i<3;i++) { Time.realtimeSinceStartup+=.05f; navigation.Tick(w.Chef); }
+        Check(w.LastInput.x<-.9f,"fixed landing permits autonomous entry");
+        var slidingExit=b.GetComponent<TeleportalPlayerReceiver>().m_attachPoint;
+        slidingExit.position+=new Vector3(.25f,0,0);
+        Time.realtimeSinceStartup+=.05f; navigation.Tick(w.Chef);
+        Check(w.LastInput.sqrMagnitude==0 && (string)((Json.Record)navigation.Describe())["phase"]=="waiting_portal_landing",
+            "a supported exit moving beyond the floor during the native send delay holds the chef outside");
+        Time.realtimeSinceStartup+=.05f; navigation.Tick(w.Chef);
+        Check(w.LastInput.x<-.9f,"a stopped moving receiver can be used again without a new route");
+        slidingExit.position+=new Vector3(0,0,.02f);
+        Time.realtimeSinceStartup+=.05f; navigation.Tick(w.Chef);
+        Check(w.LastInput.x<-.9f,"motion with supported projected landing does not bar entry");
+
+        w=PortalWorld(out a,out b); station=w.AddStation(); station.transform.position=new Vector3(12,0,0);
         w.Chef.transform.position=new Vector3(1.7f,0,.5f);
         navigation=w.Navigate(station); Time.realtimeSinceStartup+=.02f; navigation.Tick(w.Chef);
         Check((string)((Json.Record)navigation.Describe())["phase"]=="entering_portal" && w.LastInput.sqrMagnitude==0,

@@ -18,8 +18,26 @@ namespace SousChef.Plugin.Navigation
         public Collider Trigger, ExitTrigger;
         public Vector3 Entry, Exit, RawExit;
         public float StagingDistance = 1.25f;
-        public bool Valid, HasMoved, GeometryObserved, TransformObserved;
-        public Vector3 LastAttachPosition;
+        public bool Valid, HasMoved, GeometryObserved;
+        private Vector3 lastAttachPosition;
+        private float lastAttachTime = -1;
+        public Vector3 ReceiverVelocity { get; private set; }
+        public void ObserveReceiver()
+        {
+            // Refresh and the entry check can run in the same Unity frame.
+            // Keep that second read from erasing a velocity just measured.
+            float now = Time.time;
+            if (lastAttachTime == now) return;
+            var position = Receiver.m_attachPoint.position;
+            if (lastAttachTime >= 0 && now > lastAttachTime)
+            {
+                var displacement = position - lastAttachPosition;
+                if (displacement.sqrMagnitude > .000001f) HasMoved = true;
+                ReceiverVelocity = displacement / (now - lastAttachTime);
+            }
+            lastAttachTime = now;
+            lastAttachPosition = position;
+        }
         public string GeometryReason;
         public object GeometryFailure;
         public int Id { get { return Source.GetInstanceID(); } }
@@ -41,13 +59,20 @@ namespace SousChef.Plugin.Navigation
             return Connected && traveller != null && traveller.CanTeleport(Server) &&
                 Server.CanTeleport(traveller) && !Server.IsReceiving() && ServerReceiver.CanTeleportTo(traveller);
         }
-        public float Timeout
+        public float SendDuration
         {
             get
             {
                 var sender = Source == null ? null : Source.GetComponent<TeleportalPlayerSender>();
-                return Mathf.Clamp(5f + (Source == null ? 0 : Source.m_receiveDelay + Source.m_cooldownTime) +
-                    (sender == null || sender.m_SenderAnimation == null ? 0 : sender.m_SenderAnimation.m_CurveTime) +
+                return (Source == null ? 0 : Source.m_receiveDelay) +
+                    (sender == null || sender.m_SenderAnimation == null ? 0 : sender.m_SenderAnimation.m_CurveTime);
+            }
+        }
+        public float Timeout
+        {
+            get
+            {
+                return Mathf.Clamp(5f + SendDuration + (Source == null ? 0 : Source.m_cooldownTime) +
                     (Receiver == null || Receiver.m_ReceiverAnimation == null ? 0 : Receiver.m_ReceiverAnimation.m_CurveTime), 5, 30);
             }
         }
@@ -142,9 +167,7 @@ namespace SousChef.Plugin.Navigation
         {
             link.GeometryReason = "configuration";
             if (!link.Connected || link.Source.m_teleportArc <= 0 || link.Receiver.m_ReceiverAnimation == null) return false;
-            Vector3 attachPosition = link.Receiver.m_attachPoint.position;
-            if (link.TransformObserved && (attachPosition - link.LastAttachPosition).sqrMagnitude > .000001f) link.HasMoved = true;
-            link.TransformObserved = true; link.LastAttachPosition = attachPosition;
+            link.ObserveReceiver();
             // The native activation cone points along the portal's local +X.
             Vector3 facing = link.Source.transform.right; facing.y = 0;
             if (facing.sqrMagnitude < .99f) return false;
@@ -185,12 +208,26 @@ namespace SousChef.Plugin.Navigation
             link.GeometryReason = "exit_clearance";
             Vector3 exit = attach.position + attach.rotation * link.Receiver.m_ReceiverAnimation.m_TargetPositionValue + offset;
             link.RawExit = exit;
-            if ((exit - Position).sqrMagnitude > (Range - 2) * (Range - 2) ||
-                !PortalStand(exit, link.ExitTrigger, out point, out ground, 4.1f) ||
-                !PortalLandingClear(exit, point, link.ExitTrigger)) return false;
+            if (!SupportedExit(link, exit, out point)) return false;
             if (link.GeometryObserved && (link.Exit - point).sqrMagnitude > .0025f) link.HasMoved = true;
             link.Exit = point; link.GeometryObserved = true; link.GeometryReason = "ready";
             return true;
+        }
+        private bool SupportedExit(PortalLink link, Vector3 exit, out Vector3 point)
+        {
+            Collider ground; point = exit;
+            return (exit - Position).sqrMagnitude <= (Range - 2) * (Range - 2) &&
+                PortalStand(exit, link.ExitTrigger, out point, out ground, 4.1f) &&
+                PortalLandingClear(exit, point, link.ExitTrigger);
+        }
+        public bool ProjectedLandingClear(PortalLink link, float approach)
+        {
+            // The native receiver chooses the arrival point after the sender
+            // animation and its delay. Only use a prediction to veto entry:
+            // both the measured exit and the actual arrival stay checked.
+            Vector3 drift = link.ReceiverVelocity * (approach + link.SendDuration);
+            Vector3 point;
+            return drift.sqrMagnitude < .0001f || SupportedExit(link, link.RawExit + drift, out point);
         }
         private bool PortalStand(Vector3 guess, Collider trigger, out Vector3 point, out Collider ground, float drop = -1)
         {

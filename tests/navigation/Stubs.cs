@@ -193,7 +193,8 @@ namespace UnityEngine
         public static int CeilToInt(float x) { return (int)Math.Ceiling(x); }
         public static float Acos(float x) { return (float)Math.Acos(x); }
     }
-    public static class Time { public static int frameCount; public static float realtimeSinceStartup, deltaTime=1f/60, unscaledDeltaTime=1f/60, fixedDeltaTime=.02f; }
+    public static class Time { public static int frameCount; public static float realtimeSinceStartup, deltaTime=1f/60, unscaledDeltaTime=1f/60, fixedDeltaTime=.02f;
+        public static float time { get { return realtimeSinceStartup; } } }
 }
 public interface IParentable { UnityEngine.Transform GetAttachPoint(UnityEngine.GameObject actor); }
 

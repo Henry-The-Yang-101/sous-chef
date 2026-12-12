@@ -110,6 +110,13 @@ namespace SousChef.Plugin.Navigation
             Vector3 drift = chef.WindReceiver == null ? Vector3.zero : chef.WindReceiver.GetVelocity();
             if (chef.SurfaceMovable != null) drift += chef.SurfaceMovable.GetVelocity();
             float speed = physics.Speed(chef.GroundCollider), x, z;
+            if (CoordinatedWalking && speed > 0 &&
+                !physics.ProjectedLandingClear(activePortal, direction.magnitude / speed + Time.deltaTime))
+            {
+                portalPhase = "waiting_portal_landing";
+                Trace(portalPhase, activePortal.Entry, Vector3.zero);
+                move(Vector3.zero, commandMilliseconds); return;
+            }
             if (!WalkingSteering.Direction(direction.x, direction.z, drift.x, drift.z, speed, out x, out z))
             { Stop("flow_prevents_walking"); return; }
             Vector3 input = new Vector3(x, 0, z);
