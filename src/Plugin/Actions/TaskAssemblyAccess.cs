@@ -6,6 +6,37 @@ namespace SousChef.Plugin.Actions
 {
     internal sealed partial class TaskActions
     {
+        // A rack and the cooked portions can be on opposite moving floors.
+        // Take one empty plate to the food instead of moving every filled
+        // vessel away from its appliance. Once across, ordinary assembly
+        // resumes with the same plate and order reservations.
+        private GameObject PlatingCounter(AssemblySchedule.Stage stage)
+        {
+            if (!Coordinated || Area == null || !Area.Divided || !Area.HasWalkway ||
+                stage != assembly.Root || stage.Vessel.GetComponent<ServerPlate>() == null ||
+                !LogisticsInventory.Empty(stage.Vessel)) return null;
+            var food = new List<GameObject>();
+            foreach (var entry in inventory.Items)
+            {
+                if (entry.Supply || entry.InUse || entry.Item == null || entry.Source == null ||
+                    !Area.OtherSide(entry.Source) || Foreign(entry.Item) || Foreign(entry.Source) ||
+                    !AssemblyTransfer(entry.Item, stage.Vessel, stage.Inputs)) continue;
+                food.Add(entry.Source);
+            }
+            if (food.Count == 0) return null;
+            GameObject best = null; float cost = Single.MaxValue;
+            foreach (var target in navigation.Targets())
+            {
+                if (!Counter(target) || !Area.Peer.OwnSide(target) || AssemblyDeferred(target) ||
+                    TaskNative.Component<ServerConveyorStation>(target) != null ||
+                    ActionObservations.Occupant(target) != null || !CanDeliver(stage.Vessel, target)) continue;
+                float distance = Vector3.Distance(chef.transform.position, target.transform.position);
+                foreach (var source in food) distance += Vector3.Distance(source.transform.position, target.transform.position);
+                if (distance < cost) { cost = distance; best = target; }
+            }
+            return best;
+        }
+
         // Prerequisites use the same small, interruptible scheduler steps as
         // recipe work, so washing/clearing a board cannot hide a hot batch.
         private AssemblyJob SelectAssemblyWashing()

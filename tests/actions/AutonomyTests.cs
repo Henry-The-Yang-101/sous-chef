@@ -17,6 +17,7 @@ internal static partial class Program
         ExchangeCounters();
         MovingExchange();
         RemotePlating();
+        ReturnWashedPlate();
         HeatAccessTransfer();
         SpoiledBatch();
         FireProgress();
@@ -548,6 +549,52 @@ internal static partial class Program
         Check(w.Tasks.Run.State == "succeeded" && ActionObservations.Occupant(surface) == food &&
             !w.Tasks.Choices(w.Chef, orders, new HashSet<string>(), false).Any(),
             "storage preserves the exact item and does not trigger a pickup loop");
+    }
+
+    private static void ReturnWashedPlate()
+    {
+        var w = new World();
+        var rack = w.Delivery();
+        var plate = AssemblyPlate(w, rack);
+        var station = w.Delivery();
+        var food = AssemblyFood(w, station, "sliced");
+        var surface = w.Delivery();
+        var request = AssemblyJob(w, new[] { plate }, new[] { food }, Leaf("sliced"));
+        var area = new KitchenAccess { Player = 1 };
+        var remote = new GameObject("preparation floor").Add(new BoxCollider());
+        area.Peer = new KitchenAccess { Player = 2, Peer = area };
+        area.Peer.UpdateRoutes(remote, new[] { surface, station }, true, 0);
+        area.UpdateRoutes(w.Chef.GroundCollider, new[] { rack }, true, 0);
+        w.Tasks.Area = area;
+        w.Tasks.Coordinated = true;
+        w.Tasks.ConfigureScheduling(w.Chef, request);
+        var flags = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
+        var inventory = (LogisticsInventory)typeof(TaskActions).GetField("inventory", flags).GetValue(w.Tasks);
+        var quote = typeof(TaskActions).GetMethod("QuoteOrder", flags);
+        var catalog = (Json.Record)w.Navigation.Available(w.Chef);
+        catalog["complete"] = false;
+        catalog["destinations"] = new List<object>();
+        inventory.BeginObservation();
+        inventory.Refresh(w.Chef, catalog);
+        object[] args = { AssemblyOrders.Observe().Single() };
+        Check(quote.Invoke(w.Tasks, args) == null, "a washed plate cannot be taken across a disconnected kitchen");
+        area.UpdateRoutes(w.Chef.GroundCollider, new[] { rack }, false, 1, remote);
+        var carry = (KitchenChoice)quote.Invoke(w.Tasks, args);
+        Check(carry?.Target == rack && carry.Offer.Stage == "pick_up",
+            "an empty plate can travel to ready food on a connected floor");
+        w.Tasks.ReservedByOther = (_, item) => item == surface;
+        Check(quote.Invoke(w.Tasks, args) == null, "a reserved prep surface cannot receive a plate");
+        w.Tasks.ReservedByOther = (_, item) => item == food;
+        Check(quote.Invoke(w.Tasks, args) == null, "a teammate's food cannot trigger a competing plate delivery");
+        w.Tasks.ReservedByOther = null;
+        rack.GetComponent<ServerAttachStation>().Item = null;
+        w.Hold(plate);
+        inventory.BeginObservation();
+        inventory.Refresh(w.Chef, catalog);
+        carry = (KitchenChoice)quote.Invoke(w.Tasks, args);
+        Check(carry?.Target == surface && carry.Offer.Stage == "place_at",
+            "a held empty plate is routed to the free counter on the side with ready ingredients");
+        inventory.EndObservation();
     }
 
     private static void RemotePlating()

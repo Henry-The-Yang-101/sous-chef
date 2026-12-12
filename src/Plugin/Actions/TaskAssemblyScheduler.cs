@@ -246,6 +246,11 @@ namespace SousChef.Plugin.Actions
                 else if (!stage.Processing || !completeInputs)
                 {
                     var source = AssemblySource(stage, probeUnknown);
+                    if (source == null && !stage.Processing && entry.CleanPlate && !Foreign(entry.Source))
+                    {
+                        var nearFood = PlatingCounter(stage);
+                        if (nearFood != null) return MoveAssembly(stage, entry, nearFood);
+                    }
                     // Load the last ingredient directly on a compatible live
                     // processor. Do not start heating an incomplete recipe.
                     bool inPlace = stage.Processing && ProcessingStationFor(stage, entry.Holder) &&
