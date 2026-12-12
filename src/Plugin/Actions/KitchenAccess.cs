@@ -16,11 +16,11 @@ namespace SousChef.Plugin.Actions
         private readonly Dictionary<GameObject, float> routes = new Dictionary<GameObject, float>();
         private Collider floor;
         private float refreshAt;
-        private bool complete;
+        private bool complete, confirmed;
         private PlayerControls actor;
         private NavigationActions observer;
 
-        internal void Clear() { routes.Clear(); observer = null; actor = null; floor = null; refreshAt = 0; complete = false; }
+        internal void Clear() { routes.Clear(); observer = null; actor = null; floor = null; refreshAt = 0; confirmed = complete = false; }
         internal void Observe(PlayerControls player, NavigationActions navigation)
         {
             if (player == null || player.GroundCollider == null) { Clear(); return; }
@@ -46,6 +46,9 @@ namespace SousChef.Plugin.Actions
 
         internal void UpdateRoutes(Collider support, IEnumerable<GameObject> reachable, bool exhaustive, float now)
         {
+            // One cold catalogue per chef can show disjoint halves of a
+            // connected floor. Require a second observation on that support.
+            confirmed = exhaustive || floor != null && floor == support;
             if (floor != support || exhaustive) routes.Clear();
             floor = support;
             complete = exhaustive;
@@ -74,7 +77,7 @@ namespace SousChef.Plugin.Actions
         {
             get
             {
-                if (Peer == null || floor == null || Peer.floor == null || routes.Count == 0 || Peer.routes.Count == 0 ||
+                if (Peer == null || !confirmed || !Peer.confirmed || floor == null || Peer.floor == null || routes.Count == 0 || Peer.routes.Count == 0 ||
                     floor == Peer.floor && !(complete && Peer.complete)) return false;
                 return !Any(target => Peer.OwnSide(target) && (target.GetComponent<ServerWorkstation>() != null ||
                     target.GetComponent<PickupItemSpawner>() != null));
@@ -91,6 +94,8 @@ namespace SousChef.Plugin.Actions
         internal KitchenAccess Area { get; set; }
 
         internal Func<string, TaskActions> ActiveAssembly { get; set; }
+        internal Func<string, AssembledDefinitionNode> IncomingIngredient { get; set; }
+        internal AssembledDefinitionNode SharedBoardOutput { get; set; }
 
         // A split route has three possible endpoints: source, board and
         // processor (or service window). Only send across an actual boundary.
@@ -109,10 +114,11 @@ namespace SousChef.Plugin.Actions
 
         private KitchenChoice Relay(AssemblyOrder order, TaskActions lead, bool teammate)
         {
-            if (Area == null || !Area.Divided) return null;
+            if (Area == null || Area.Peer == null) return null;
             // Use the lead chef's actual plate, stage contents and batch
             // identities. Forecasting a second empty plate duplicates work.
             if (lead == null || lead.assembly == null) return null;
+            if (!Area.Divided) return teammate ? SharedPreparation(order, lead) : null;
             foreach (var need in lead.AssemblyNeeds(forRelay: true))
             {
                 var consumer = teammate ? Area.Peer : Consumer(need.Stage);
@@ -137,19 +143,56 @@ namespace SousChef.Plugin.Actions
                         (Area.OtherSide(source.Source) || !Area.OwnSide(source.Source) &&
                             !Reachable(source.Source) && !navigation.SharesCurrentSupport(source.Source))) continue;
                     if (!prepare && chop && source.Item.GetComponent<WorkableItem>() == null) continue;
-                    var job = Duty("prepare_near_player", source.Source, teammate || prepare ? 2 : 3);
-                    job.Support = order;
-                    job.Request.Player = Area.Peer.Player;
-                    job.Request.Items.Add(new PreparationRequest { Selector = entry.IngredientId,
-                        Preparation = prepare ? "chopped" : "raw", Quantity = 1 });
-                    job.Offer.Reason = prepare ? "return_prepared_ingredient" : chop ? "pass_to_chopping_board" : "pass_to_processor";
-                    job.Offer.Stage = entry.IngredientName;
-                    if (prepare) job.Offer.Remaining += 5;
-                    job.Offer.Slack = order.Expires ? order.Ticket.Remaining - job.Offer.Remaining : Single.MaxValue;
+                    return IngredientJob(order, need, entry, source.Source, prepare, teammate || prepare ? 2 : 3,
+                        prepare ? "return_prepared_ingredient" : chop ? "pass_to_chopping_board" : "pass_to_processor");
+                }
+            }
+            return null;
+        }
+
+        // Spare capacity may prepare one independent input for a live ticket.
+        // Only volunteer a fresh portion when the cook is already doing
+        // something else, no loose stock exists and both can use the board.
+        private KitchenChoice SharedPreparation(AssemblyOrder order, TaskActions lead)
+        {
+            if (!Area.HasBoard || !Area.Peer.HasBoard || ActionObservations.Held(chef) != null ||
+                lead.IntendedTarget == null && !lead.ProtectingBatch()) return null;
+            foreach (var need in lead.AssemblyNeeds())
+            {
+                if (AssemblyPreparation.Produces(ActionObservations.Held(lead.chef), need.Goal) ||
+                    inventory.Items.Exists(item => !item.Supply && item.Item != null && item.IngredientId != null &&
+                    !TaskNative.Burnt(item.Item) && AssemblyPreparation.Produces(item.Item, need.Goal))) continue;
+                foreach (var entry in inventory.Items)
+                {
+                    if (!entry.Supply || entry.IngredientId == null || entry.Item.GetComponent<WorkableItem>() == null ||
+                        !AssemblyPreparation.Produces(entry.Item, need.Goal) || !Reachable(entry.Source) ||
+                        lead.Reserves(entry.Source) || !Obtainable(entry, "move_item")) continue;
+                    bool occupied;
+                    var board = Board(entry.Item, out occupied, true);
+                    if (board == null || !Area.Peer.OwnSide(board)) continue;
+                    var job = IngredientJob(order, need, entry, entry.Source, true, 3, "prepare_on_shared_board");
+                    job.SharedBoard = true;
                     return job;
                 }
             }
             return null;
+        }
+
+        private KitchenChoice IngredientJob(AssemblyOrder order, AssemblyNeed need, LogisticsItem supply,
+            GameObject source, bool chop, int priority, string reason)
+        {
+            var job = Duty("prepare_near_player", source, priority);
+            job.Support = order;
+            job.Portion = need.Goal;
+            job.Request.Player = Area.Peer.Player;
+            job.Request.Items.Add(new PreparationRequest { Selector = supply.IngredientId,
+                Preparation = chop ? "chopped" : "raw", Quantity = 1 });
+            job.Offer.Reason = reason;
+            job.Offer.Stage = supply.IngredientName;
+            if (chop) job.Offer.Remaining += 5;
+            job.Offer.Slack = order.Expires ? order.Ticket.Remaining - job.Offer.Remaining : Single.MaxValue;
+            job.Offer.Feasible = job.Offer.Slack >= 0;
+            return job;
         }
     }
 }

@@ -281,6 +281,14 @@ namespace SousChef.Plugin.Actions
                 item = ActionObservations.Occupant(board);
                 if (item == null) yield break;
                 if (NeedsWork(order, item)) continue;
+                // An internal prep assignment ends at the shared board. A
+                // newly separated kitchen still needs a checked handoff.
+                if (SharedBoardOutput != null && Area.Peer.OwnSide(board) &&
+                    RecipeProof.Equal(RecipeProof.Composition(item), SharedBoardOutput))
+                {
+                    completed = preparation.Complete(lane, item);
+                    yield break;
+                }
                 // Keep a prepared successor on its board while the only pan is
                 // busy. Re-enter with empty hands to collect the finished batch.
                 if (Passive(order) && preparation.Cooking.Count != 0) yield break;

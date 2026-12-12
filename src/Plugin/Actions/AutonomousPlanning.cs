@@ -12,7 +12,8 @@ namespace SousChef.Plugin.Actions
         public TaskRequest Request;
         public WorkOffer Offer;
         public AssemblyOrder Support;
-        public bool Interrupts;
+        public AssembledDefinitionNode Portion;
+        public bool Interrupts, SharedBoard;
         public string Key { get { return Support != null ? "prep_" + Support.Id : Request.Assembly == null ? Request.Action : Request.Assembly.Order; } }
         public GameObject Target;
     }

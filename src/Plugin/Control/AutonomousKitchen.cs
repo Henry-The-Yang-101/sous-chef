@@ -80,6 +80,12 @@ namespace SousChef.Plugin.Control
             private TaskActions NewTask(ChefControl control, InteractionActions child)
             {
                 var task = new TaskActions(control.navigation, child, control.Buttons, control.FinishLogistics) { Coordinated = true, Partners = partners };
+                task.IncomingIngredient = id => {
+                    foreach (var peer in cooks)
+                        if (peer.Control != control && peer.Choice?.Support?.Id == id && peer.Control.tasks.Run.Running)
+                            return peer.Choice.Portion;
+                    return null;
+                };
                 task.Replacement = previous => {
                     // Native scoring consumes the oldest matching ticket, which
                     // may differ from the one whose plate just reached the window.
@@ -314,6 +320,7 @@ namespace SousChef.Plugin.Control
                 control.interactions = new InteractionActions(control.navigation, control.Buttons, control.FinishInteraction);
                 control.tasks = NewTask(control, control.interactions);
                 control.tasks.Area = cook.Planner.Area;
+                if (choice.SharedBoard) control.tasks.SharedBoardOutput = choice.Portion;
                 control.lastWasTask = true;
                 cook.Choice = choice;
                 string reason = control.tasks.Start(control.target, owner, new ControlCommand {

@@ -12,6 +12,7 @@ internal static partial class Program
         DirectedServingRoutes();
         DividedKitchen();
         AssignedRelay();
+        SharedBoard();
         LatePreparationBase();
         var w = new World();
         var plate = AssemblyPlate(w, w.Delivery());
@@ -231,6 +232,9 @@ internal static partial class Program
         first.UpdateRoutes(floor, new[] { source, window }, false, 1);
         Check(!first.Divided, "missing peer observations do not prove a divided kitchen");
         second.UpdateRoutes(remote, new[] { w.Target }, false, 1);
+        Check(!first.Divided, "one cold partial map cannot establish a split");
+        first.UpdateRoutes(floor, new[] { source, window }, false, 1.5f);
+        second.UpdateRoutes(remote, new[] { w.Target }, false, 1.5f);
         Check(first.Divided && second.Divided && !first.HasBoard && second.HasBoard, "positive access identifies disjoint stations");
         w.Tasks.Coordinated = true;
         w.Tasks.Area = first;
@@ -285,5 +289,48 @@ internal static partial class Program
         Check(!planner.Choices(w.Chef, orders, assigned, false).Any(c => c.Support != null),
             "an addition on the lead chef's actual plate retires the relay without a second dispense");
         w.Tasks.Cancel("test");
+    }
+
+    private static void SharedBoard()
+    {
+        var w = new World();
+        var plate = AssemblyPlate(w, w.Delivery());
+        var a = w.Delivery(); a.Add(new Pickup());
+        a.Add(new PickupItemSpawner { m_itemPrefab = AssemblyRawPrefab(w, "first") });
+        var b = w.Delivery(); b.Add(new Pickup());
+        b.Add(new PickupItemSpawner { m_itemPrefab = AssemblyRawPrefab(w, "second") });
+        var job = AssemblyJob(w, new[] { plate }, new GameObject[0], Leaf("first"), Leaf("second"));
+        job.Assembly.Bases.Clear();
+        var orders = AssemblyOrders.Observe();
+        var taken = new HashSet<string> { orders[0].Id };
+        var area = new KitchenAccess { Player = 2 };
+        area.Peer = new KitchenAccess { Player = 1, Peer = area };
+        var stations = new[] { a, b, w.Target };
+        area.UpdateRoutes(w.Chef.GroundCollider, stations, true, 1);
+        area.Peer.UpdateRoutes(w.Chef.GroundCollider, stations, true, 1);
+        var helper = new TaskActions(w.Navigation, w.Skills, _ => { }, () => { }) {
+            Area = area, Coordinated = true, ActiveAssembly = id => w.Tasks };
+        w.Tasks.Coordinated = true;
+        StartAssembly(w, job);
+        for (int i = 0; i < 12 && w.Tasks.IntendedTarget == null; i++) w.Tick(.1f);
+        var first = w.Tasks.IntendedTarget;
+        var option = helper.Choices(w.Chef, orders, taken, false).Single(c => c.SharedBoard);
+        Check((first == a || first == b) && option.Target == (first == a ? b : a),
+            "the spare chef offers the missing input independent of the active pickup");
+        w.Tasks.IncomingIngredient = id => option.Portion;
+        Check(!helper.Choices(w.Chef, orders, taken, false).Any(c => c.SharedBoard),
+            "an in-flight helper portion suppresses a duplicate fetch for that ticket");
+        w.Tasks.Cancel("test");
+        var teammate = new GameObject("lead");
+        teammate.Add(new PlayerIDProvider { Id = 0 });
+        teammate.Add(new PlayerControls { GroundCollider = w.Chef.GroundCollider });
+        w.Tasks.Area = area;
+        w.Tasks.SharedBoardOutput = option.Portion;
+        Check(w.Tasks.Start(w.Chef, 1, new ControlCommand { Operation = "task", Id = "prep", Task = option.Request }) == null,
+            "an independent shared board preparation is accepted");
+        DriveAssembly(w);
+        Check(w.Tasks.Run.State == "succeeded" && w.Carrier.Item == null &&
+            RecipeProof.Equal(RecipeProof.Composition(ActionObservations.Occupant(w.Target)), option.Portion),
+            "the helper leaves verified output on the shared board without a throw");
     }
 }
