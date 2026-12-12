@@ -187,6 +187,8 @@ namespace SousChef.Plugin.Actions
             if (station != null) return new AssemblyJob { Stage = assembly.Root, Source = held,
                 Destination = station, Operation = "place_at", Storage = true };
             var counter = AssemblyParking(held, true);
+            if (counter == null && Coordinated && AssemblyHeatDue(true))
+                return new AssemblyJob { Stage = assembly.Root, Source = held, Operation = "ground_drop", Storage = true };
             return counter == null ? null : new AssemblyJob { Stage = assembly.Root, Source = held,
                 Destination = counter, Operation = "place_at", Storage = true };
         }
@@ -363,6 +365,14 @@ namespace SousChef.Plugin.Actions
             // route cannot justify leaving a cooking batch unattended.
             float trip = distance == Single.MaxValue ? Single.PositiveInfinity :
                 2 * distance / Math.Max(.1f, chef.Movement.RunSpeed);
+            // Picking up the next component commits both hands. Include the
+            // onward trip and transfer before leaving a running processor.
+            if (Coordinated && planned.Operation == "pick_component")
+            {
+                float onward = inventory.DistanceTo(planned.Destination);
+                trip += onward == Single.MaxValue ? Single.PositiveInfinity :
+                    2 * onward / Math.Max(.1f, chef.Movement.RunSpeed) + 1;
+            }
             foreach (var stage in assembly.Stages)
             {
                 if (!stage.Processing || stage.Mixing || stage.Vessel == null || !StageFits(stage) || StageComplete(stage) ||
@@ -407,6 +417,11 @@ namespace SousChef.Plugin.Actions
             }
             var stage = job.Stage; var item = job.Source; var target = job.Destination;
             assembly.Record(job.Rescue ? "rescue_finished_batch" : job.Storage ? "park_assembly_cargo" : job.Operation, stage, item, target);
+            if (job.Operation == "ground_drop")
+            {
+                yield return DropCargo(item);
+                yield break;
+            }
             if (job.Operation == "approach_heat")
             {
                 float retry = 0;

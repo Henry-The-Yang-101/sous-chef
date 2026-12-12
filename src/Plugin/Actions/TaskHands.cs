@@ -19,7 +19,7 @@ namespace SousChef.Plugin.Actions
             if (childStarted && child.Run.Running && !child.CanRetry) return;
             if (childStarted)
             {
-                if (child.Run.State == "succeeded") completedSteps++;
+                if (child.Run.State == "succeeded") { completedSteps++; verifiedInteractions++; }
                 child.Cancel("task_hands_changed"); childStarted = false;
             }
             handsPlan.Dispose(); handsPlan = null; handsCargo = null;

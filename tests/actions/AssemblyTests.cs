@@ -291,12 +291,25 @@ internal static partial class Program
         w.Target.GetComponent<ServerAttachStation>().Item=null;w.Hold(fish);refresh();job=select.Invoke(w.Tasks,null);
         Check(job!=null && (bool)job.GetType().GetField("Storage").GetValue(job) && (GameObject)job.GetType().GetField("Source").GetValue(job)==fish,
             "hands are cleared before another batch finishes rather than starting a distant addition");
+        w.Tasks.ReservedByOther=(_,target)=>target!=null && target.GetComponent<ServerAttachStation>()!=null && ActionObservations.Occupant(target)==null;
+        Check(select.Invoke(w.Tasks,null)==null,"a manual assembly never drops cargo to make room for a hot batch");
+        w.Tasks.Coordinated=true;job=select.Invoke(w.Tasks,null);
+        Check(job!=null && (string)job.GetType().GetField("Operation").GetValue(job)=="ground_drop",
+            "a full kitchen requests a checked release without taking another chef's reserved counter");
+        w.Tasks.ReservedByOther=null;w.Tasks.Coordinated=false;
         w.Hold(null);w.Target.GetComponent<ServerAttachStation>().Item=fish;refresh();job=select.Invoke(w.Tasks,null);
         Check(job!=null && (string)job.GetType().GetField("Operation").GetValue(job)=="approach_heat",
             "empty-handed chef approaches imminent food without removing it before cooking completes");
         cooking.m_ServerData.m_cookingProgress=2;refresh();job=select.Invoke(w.Tasks,null);
         Check(job!=null && (string)job.GetType().GetField("Operation").GetValue(job)=="pick_component",
             "useful nearby work still runs when its return trip fits before cooking completes");
+        cooking.m_ServerData.m_cookingProgress=6;refresh();job=select.Invoke(w.Tasks,null);
+        Check(job!=null && (string)job.GetType().GetField("Operation").GetValue(job)=="pick_component",
+            "the nearby pickup alone still fits");
+        w.Tasks.Coordinated=true;job=select.Invoke(w.Tasks,null);
+        Check(job!=null && (string)job.GetType().GetField("Operation").GetValue(job)=="approach_heat",
+            "a second transfer must also fit before an autonomous chef commits both hands");
+        w.Tasks.Coordinated=false;
         w.Target.transform.position=new Vector3(8,0,0);w.Chef.CurrentInteractionObjects.m_TheOriginalHandlePickup=burner;
         cooking.m_ServerData.m_cookingProgress=5;refresh();job=select.Invoke(w.Tasks,null);
         Check(job!=null && (string)job.GetType().GetField("Operation").GetValue(job)=="approach_heat",

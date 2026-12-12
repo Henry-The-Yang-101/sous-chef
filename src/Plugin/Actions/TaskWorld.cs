@@ -212,6 +212,7 @@ namespace SousChef.Plugin.Actions
                 if (TaskNative.Component<ServerConveyorStation>(target) != null) continue;
                 float distance = StorageDistance(target, maxDistance);
                 bool provisional = distance == Single.MaxValue && probeUnknown && !botSearchComplete;
+                if (provisional && Area != null && Area.Divided && !navigation.SharesCurrentSupport(target)) continue;
                 if (provisional) distance = Vector3.Distance(chef.transform.position, target.transform.position);
                 if (distance == Single.MaxValue || distance > maxDistance) continue;
                 float score = distance + (provisional ? 20000 : 0) + (target == preferred ? 0 : burners && target.GetComponent<CookingStation>() != null ? 1000 : 2000);
@@ -219,6 +220,15 @@ namespace SousChef.Plugin.Actions
             }
             if (burners && best != preferred && !botSearchComplete) return null;
             return best;
+        }
+        // Only the existing native floor placement can release an item. It
+        // proves landing support and clearance and verifies the exact cargo.
+        private TaskStep DropCargo(GameObject item, GameObject avoid = null)
+        {
+            return new TaskStep { Phase = "dropping_held_item",
+                BeforePress = () => ActionObservations.Held(chef) == item,
+                Command = () => new ControlCommand { Operation = "place_at", GroundDrop = true,
+                    GroundDropAwayFrom = avoid == null ? null : navigation.RegisterItem(avoid) } };
         }
         private IEnumerable<TaskStep> Park(GameObject item, GameObject preferred = null, bool burners = false, GameObject reserved = null)
         {
@@ -228,11 +238,12 @@ namespace SousChef.Plugin.Actions
             {
                 GameObject destination = null;
                 yield return Until("waiting_for_safe_counter", delegate {
-                    destination = Parking(item, preferred, burners, excluded, probeUnknown: assembly != null && AssemblyHeatDue());
+                    destination = Parking(item, preferred, burners, excluded, probeUnknown: Coordinated || assembly != null && AssemblyHeatDue());
                     if (destination == null && Time.realtimeSinceStartup - rejectedAt > 5)
                         excluded.RemoveWhere(target => target != reserved);
-                    return destination != null;
+                    return destination != null || Coordinated && !burners;
                 });
+                if (destination == null) { yield return DropCargo(item, reserved); yield break; }
                 TaskStep placement = Do("place_at", destination); placement.ReplanOnBlock = true;
                 yield return placement;
                 if (placement.Succeeded) yield break;

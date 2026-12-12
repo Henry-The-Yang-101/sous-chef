@@ -124,8 +124,7 @@ namespace SousChef.Plugin.Actions
                 {
                     // Extend the normal placement primitive with a checked floor
                     // release. No task changes the carrier or an item's pose.
-                    yield return new TaskStep { Phase = "dropping_held_item", Command = () =>
-                        new ControlCommand { Operation = "place_at", GroundDrop = true, GroundDropAwayFrom = navigation.RegisterItem(source) } };
+                    yield return DropCargo(item, source);
                     yield break;
                 }
                 TaskStep placement = Do("place_at", counter); placement.ReplanOnBlock = true;
