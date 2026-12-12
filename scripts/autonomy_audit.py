@@ -7,7 +7,7 @@ from pathlib import Path
 import time
 
 import native_simulator as sim
-from throw_audit import ActionClient, ControlError, carrier_items, snapshot, write
+from throw_audit import ActionClient, ControlError, carrier_items, fields, snapshot, write
 
 
 def server_score(frame):
@@ -48,6 +48,21 @@ def validate(team):
         resources.update(own)
 
 
+def used_handoff(team, handoff):
+    """Require a verified work result on the same board as the human portion."""
+    for agent in team['agents']:
+        details = (agent['action'] or {}).get('details') or {}
+        pending = False
+        for step in (details.get('assembly') or {}).get('decisions', []):
+            if step['destinationInstanceId'] != handoff['boardInstanceId']:
+                continue
+            if step['reason'] == 'prepare_component':
+                pending = step['sourceInstanceId'] == handoff['itemInstanceId']
+            elif pending and step['reason'] == 'preparation_verified':
+                return True
+    return False
+
+
 @contextmanager
 def stop_on_error(client):
     try:
@@ -60,6 +75,8 @@ def stop_on_error(client):
 def audit(args):
     if args.deliveries < 1 or args.timeout <= 0:
         raise ValueError('Require positive deliveries and timeout')
+    if args.partner_handoff and (not args.partner_ingredient or args.deliveries < 2):
+        raise ValueError('A handoff requires --partner-ingredient and at least two deliveries')
     runtime = args.runtime.resolve()
     port = sim.control_port(runtime)
     if runtime == sim.DEFAULT_RUNTIME.resolve() or port == 24703:
@@ -71,8 +88,10 @@ def audit(args):
     with ActionClient(port, timeout=10) as client:
         if client.hello['sessionId'] != initial['sessionId'] or not client.status().get('autonomy'):
             raise RuntimeError('Expected an autonomous simulator on this control port')
+        if client.hello.get('voicePort') is not None:
+            raise AssertionError('Automatic modes should not activate the voice listener')
         args.output.mkdir(parents=True, exist_ok=False)
-        fixture = None
+        fixture = handoff = None
         if args.partner_ingredient:
             if client.status()['autonomy']['mode'] != 'auto-assist':
                 raise RuntimeError('A human checkpoint requires --auto-assist')
@@ -96,6 +115,7 @@ def audit(args):
         observations = []
         events = {}
         overlap = paused = credited = False
+        reused = ignited = cleared = False
         successful = set()
         last_checked = 0
         baseline = server_score(snapshot(port - 1, ready['sessionId'], args.output / 'start.json'))
@@ -120,7 +140,10 @@ def audit(args):
                 trace.flush()
                 validate(team)
                 if fixture:
-                    credited |= any(row['instanceId'] == fixture['itemInstanceId'] for row in team['partners'])
+                    observed = any(row['instanceId'] == fixture['itemInstanceId'] for row in team['partners'])
+                    credited |= observed
+                    if handoff and not observed:
+                        reused |= used_handoff(team, handoff)
                 running = [chef for chef in team['agents'] if (chef['action'] or {}).get('state') == 'running']
                 if len(running) == len(team['agents']):
                     overlap = True
@@ -134,10 +157,17 @@ def audit(args):
                             paused = True
                         finally:
                             sim.command(runtime, 'pause off')
+                    if args.fire and not ignited:
+                        cooker = next(t for t in client.available_actions()['targets'] if t['kind'] == 'cooking_station')
+                        sim.command(runtime, f"task-fixture ignite {cooker['objectInstanceId']}")
+                        ignited = True
                 for event in new_events:
                     events[event['sequence']] = event
                     if event['outcome'] == 'succeeded':
                         successful.add(event['player'])
+                        if ignited and event['action'] == 'put_out_fire':
+                            after = snapshot(port - 1, ready['sessionId'], args.output / 'after-fire.json')
+                            cleared = not any(fields(o, 'ServerFlammable').get('m_onFire') for o in after['objects'])
                     print(f"{time.monotonic()-started:5.1f} P{event['player']} {event['job']} {event['outcome']} {event['reason']}", flush=True)
                 deliveries = sum(e['outcome'] == 'succeeded' and e['action'] == 'deliver_completed_dishes' for e in events.values())
                 if deliveries > last_checked:
@@ -145,11 +175,16 @@ def audit(args):
                     score = server_score(frame)
                     observations.append(score)
                     last_checked = deliveries
-                    if fixture:
+                    if fixture and not handoff:
                         held = carrier_items(frame, 'Player 1')
                         if not any(o['unityInstanceId'] == fixture['itemInstanceId'] for o in held):
                             raise AssertionError('Player 1 lost the supplied ingredient')
-                    if score['TotalSuccessfulDeliveries'] >= args.deliveries and len(successful) == len(team['agents']):
+                        if args.partner_handoff and credited:
+                            sim.command(runtime, f"task-fixture handoff {human} {fixture['itemInstanceId']}")
+                            handoff = json.loads((runtime / 'task-fixture.json').read_text())
+                            write(args.output / 'handoff.json', handoff)
+                    if (score['TotalSuccessfulDeliveries'] >= args.deliveries and len(successful) == len(team['agents'])
+                            and (not args.partner_handoff or reused) and (not args.fire or cleared)):
                         break
                 time.sleep(.25)
         client.stop()
@@ -158,11 +193,13 @@ def audit(args):
         stopped = state['stopped'] and all(not a['claimed'] and a['job'] is None for a in state['agents'])
         served = observations[-1]['TotalSuccessfulDeliveries'] if observations else 0
         passed = (served >= args.deliveries and overlap and stopped and (paused or not args.pause)
-                  and (not fixture or credited) and len(successful) == len(state['agents']))
+                  and (not fixture or credited) and (not args.partner_handoff or reused)
+                  and (not args.fire or cleared) and len(successful) == len(state['agents']))
         report = dict(passed=passed, scene=ready['scene'], mode=state['mode'], seconds=time.monotonic()-started,
                       bridgeSha256=process['bridgeSha256'], session=ready['sessionId'], deliveries=served,
                       overlap=overlap, successfulPlayers=sorted(successful), paused=paused, stopped=stopped,
-                      partnerCredited=credited, scores=observations, events=list(events.values()))
+                      partnerCredited=credited, handoffUsed=reused, fireCleared=cleared,
+                      scores=observations, events=list(events.values()))
         write(args.output / 'report.json', report)
         print(json.dumps({k: v for k, v in report.items() if k not in ('events', 'scores')}))
         return passed
@@ -174,6 +211,8 @@ if __name__ == '__main__':
     parser.add_argument('--output', type=Path, required=True)
     parser.add_argument('--level')
     parser.add_argument('--partner-ingredient', help='Give human P1 one raw portion in an auto-assist trial')
+    parser.add_argument('--partner-handoff', action='store_true', help='Let P1 leave that portion on a board after one delivery')
+    parser.add_argument('--fire', action='store_true', help='Ignite one cooker during work and verify the kitchen is clear')
     parser.add_argument('--pause', action='store_true')
     parser.add_argument('--timeout', type=float, default=140)
     parser.add_argument('--deliveries', type=int, default=3)

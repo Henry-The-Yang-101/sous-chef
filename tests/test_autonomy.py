@@ -11,7 +11,7 @@ from unittest.mock import patch
 
 SCRIPTS = Path(__file__).resolve().parents[1] / 'scripts'
 sys.path.insert(0, str(SCRIPTS))
-from autonomy_audit import server_score, validate
+from autonomy_audit import server_score, used_handoff, validate
 
 
 class ModeTests(unittest.TestCase):
@@ -69,3 +69,16 @@ class AutonomyAuditTests(unittest.TestCase):
         self.assertEqual(server_score(frame), {'TotalSuccessfulDeliveries': 5})
         with self.assertRaises(RuntimeError):
             server_score({**frame, 'role': 'client'})
+
+    def test_handoff_requires_exact_portion_and_verified_successor(self):
+        chef = self.actor(2, 'ticket')
+        decisions = chef['action']['details']['assembly']['decisions'] = []
+        team = {'agents': [chef]}
+        handoff = {'itemInstanceId': 1, 'boardInstanceId': 3}
+        decisions.append(dict(reason='prepare_component', sourceInstanceId=1, destinationInstanceId=3))
+        self.assertFalse(used_handoff(team, handoff))
+        decisions.append(dict(reason='preparation_verified', sourceInstanceId=2, destinationInstanceId=4))
+        self.assertFalse(used_handoff(team, handoff))
+        decisions.append(dict(reason='preparation_verified', sourceInstanceId=2, destinationInstanceId=3))
+        self.assertTrue(used_handoff(team, handoff))
+        self.assertFalse(used_handoff(team, {**handoff, 'itemInstanceId': 5}))

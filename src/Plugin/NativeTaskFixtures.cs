@@ -141,6 +141,34 @@ namespace SousChef.Plugin
                     throw new ArgumentException("fixture_requires_obtainable_loose_food_and_empty_human_hands");
                 carrier.CarryItem(food); result["itemInstanceId"] = food.GetInstanceID(); result["playerInstanceId"] = target.GetInstanceID();
             }
+            else if (args[0] == "handoff")
+            {
+                // A simulated human leaves the original supplied portion on
+                // an available board. The agent must notice it and do the work.
+                if (args.Length != 3) throw new ArgumentException("handoff HUMAN_ID ITEM_ID");
+                var human = FixtureObject(Int32.Parse(args[1])).GetComponent<PlayerControls>();
+                var carrier = human == null ? null : human.GetComponent<ServerPlayerAttachmentCarrier>();
+                var portion = FixtureObject(Int32.Parse(args[2]));
+                if (carrier == null || human.PlayerIDProvider.GetID() != PlayerInputLookup.Player.One ||
+                    carrier.InspectCarriedItem() != portion || portion.GetComponent<WorkableItem>() == null)
+                    throw new InvalidOperationException("fixture_requires_exact_human_ingredient");
+                var context = new PlacementContext(PlacementContext.Source.Player);
+                ServerAttachStation board = null;
+                foreach (var work in UnityEngine.Object.FindObjectsOfType<ServerWorkstation>())
+                {
+                    var candidate = work.GetComponent<ServerAttachStation>();
+                    if (candidate == null || candidate.InspectItem() != null ||
+                        !candidate.CanHandlePlacement(carrier, Vector2.up, context)) continue;
+                    if (board == null || Vector3.Distance(candidate.transform.position, human.transform.position) <
+                        Vector3.Distance(board.transform.position, human.transform.position)) board = candidate;
+                }
+                if (board == null) throw new InvalidOperationException("fixture_requires_free_board");
+                board.HandlePlacement(carrier, Vector2.up, context);
+                if (board.InspectItem() != portion || carrier.InspectCarriedItem() != null)
+                    throw new InvalidOperationException("fixture_handoff_not_observed");
+                result["boardInstanceId"] = board.gameObject.GetInstanceID();
+                result["itemInstanceId"] = portion.GetInstanceID();
+            }
             else if (args[0] == "borrow-cookware")
             {
                 // Initial single-pan checkpoint: P1 keeps the spare empty pan
