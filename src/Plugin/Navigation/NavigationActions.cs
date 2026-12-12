@@ -529,6 +529,7 @@ namespace SousChef.Plugin.Navigation
         }
         public void Tick(PlayerControls player)
         {
+            if (CoordinatedWalking) physics.ObservePortalMotion();
             followingSupport = false;
             if (Action.State != "navigating")
             {

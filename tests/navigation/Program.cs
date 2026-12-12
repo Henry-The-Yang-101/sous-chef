@@ -1178,6 +1178,30 @@ internal static class Program
         Time.realtimeSinceStartup+=.05f; navigation.Tick(w.Chef);
         Check(w.LastInput.x<-.9f,"motion with supported projected landing does not bar entry");
 
+        // A sliding exit can be perfectly still at the input edge and
+        // depart while the game's sender animation is playing.
+        w=PortalWorld(out a,out b); physics=w.Ready(); link=physics.Portal(a.GetInstanceID());
+        slidingExit=b.GetComponent<TeleportalPlayerReceiver>().m_attachPoint;
+        var dock=slidingExit.position;
+        void ObserveExit(Vector3 at, int ticks)
+        {
+            slidingExit.position=at;
+            for (int i=0;i<ticks;i++)
+            {
+                Time.realtimeSinceStartup+=.1f;
+                physics.PortalGeometry(link);
+            }
+        }
+        ObserveExit(dock+Vector3.forward*3,4);
+        ObserveExit(dock,21);
+        ObserveExit(dock+Vector3.forward*3,4);
+        ObserveExit(dock,4);
+        Check(physics.ProjectedLandingClear(link,.2f), "early in a known stop the arrival fits");
+        ObserveExit(dock,9);
+        Check(!physics.ProjectedLandingClear(link,.2f), "wait when the stationary receiver is due to depart over a gap");
+        ObserveExit(dock,16);
+        Check(physics.ProjectedLandingClear(link,.2f), "a changed schedule cannot permanently close a safe stationary exit");
+
         w=PortalWorld(out a,out b); station=w.AddStation(); station.transform.position=new Vector3(12,0,0);
         w.Chef.transform.position=new Vector3(1.7f,0,.5f);
         navigation=w.Navigate(station); Time.realtimeSinceStartup+=.02f; navigation.Tick(w.Chef);

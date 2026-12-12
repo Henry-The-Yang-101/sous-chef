@@ -138,7 +138,8 @@ namespace SousChef.Plugin.Control
                         "held", item == null ? null : item.name, "heldId", item == null ? null : (object)item.GetInstanceID(),
                         "target", destination == null ? null : destination.name, "targetId", destination == null ? null : (object)destination.GetInstanceID(),
                         "makingSpace", control.makingSpace, "job", cook.Choice == null ? null : cook.Choice.Key, "action", cook.Choice == null ? null : control.tasks.Describe(),
-                        "navigation", control.navigation.Action.Reason, "stalledSeconds", cook.Choice == null ? 0 : elapsed - cook.LastProgress));
+                        "navigation", control.navigation.Action.Reason, "portal", control.navigation.DescribePortal(),
+                        "stalledSeconds", cook.Choice == null ? 0 : elapsed - cook.LastProgress));
                 }
                 return Json.Object("mode", cooks.Count == 2 ? "auto" : "auto-assist", "stopped", stopped,
                     "error", error, "partners", partners.Describe(), "agents", agents, "events", events.ToArray());

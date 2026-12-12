@@ -17,9 +17,11 @@ namespace SousChef.Plugin.Navigation
         private string portalPhase;
         public bool NativeTeleportInProgress(PlayerControls player)
         { return player == chef && activePortal != null && Action.State == "navigating" && PortalLink.Travelling(player); }
-        private object DescribePortal()
+        internal object DescribePortal()
         {
             return activePortal == null ? null : Json.Object("entranceId", activePortal.Source == null ? 0 : activePortal.Id,
+                "phase", portalPhase, "receiverVelocity", Values.Vector(activePortal.ReceiverVelocity),
+                "sendSeconds", activePortal.SendDuration, "remainingDwell", activePortal.RemainingDwell,
                 "entry", Values.Vector(activePortal.Entry), "exit", Values.Vector(activePortal.Exit));
         }
         private bool RouteSegment(Vector3 from, int index)

@@ -19,6 +19,11 @@ namespace SousChef.Plugin.Navigation
         public Vector3 Entry, Exit, RawExit;
         public float StagingDistance = 1.25f;
         public bool Valid, HasMoved, GeometryObserved;
+        private sealed class Stop { public Vector3 Position; public float Duration; }
+        private readonly List<Stop> stops = new List<Stop>();
+        private float restingSince = -1;
+        private Stop currentStop;
+        public bool CrossesGap;
         private Vector3 lastAttachPosition;
         private float lastAttachTime = -1;
         public Vector3 ReceiverVelocity { get; private set; }
@@ -32,11 +37,42 @@ namespace SousChef.Plugin.Navigation
             if (lastAttachTime >= 0 && now > lastAttachTime)
             {
                 var displacement = position - lastAttachPosition;
+                if (now - lastAttachTime > .25f)
+                {
+                    // A pause or a missing observation splits the visit.
+                    restingSince = -1; currentStop = null;
+                }
+                else if (displacement.sqrMagnitude > .000001f)
+                {
+                    if (restingSince >= 0 && lastAttachTime - restingSince >= .25f)
+                    {
+                        if (currentStop == null) stops.Add(currentStop = new Stop { Position = lastAttachPosition });
+                        currentStop.Duration = lastAttachTime - restingSince;
+                    }
+                    restingSince = -1; currentStop = null;
+                }
+                else if (HasMoved && restingSince < 0)
+                {
+                    restingSince = lastAttachTime;
+                    currentStop = stops.Find(stop => (stop.Position - position).sqrMagnitude < .0025f);
+                }
                 if (displacement.sqrMagnitude > .000001f) HasMoved = true;
                 ReceiverVelocity = displacement / (now - lastAttachTime);
             }
             lastAttachTime = now;
             lastAttachPosition = position;
+        }
+        public float? RemainingDwell
+        {
+            get
+            {
+                // A stationary receiver can start moving during the send
+                // animation. Expire a missed departure instead of indefinitely
+                // blocking a newly fixed exit.
+                if (!CrossesGap || currentStop == null) return null;
+                float remaining = currentStop.Duration - (lastAttachTime - restingSince);
+                return remaining >= -.25f ? (float?)Mathf.Max(0, remaining) : null;
+            }
         }
         public string GeometryReason;
         public object GeometryFailure;
@@ -93,6 +129,11 @@ namespace SousChef.Plugin.Navigation
         private readonly Dictionary<int, Dictionary<WalkCell, PortalConnector>> portalExits = new Dictionary<int, Dictionary<WalkCell, PortalConnector>>();
         private Collider permittedPortalTrigger, exitPortal;
         public PortalLink Portal(int id) { PortalLink link; return portals.TryGetValue(id, out link) ? link : null; }
+        public void ObservePortalMotion()
+        {
+            foreach (var link in portals.Values)
+                if (link.Connected) link.ObserveReceiver();
+        }
         private Vector3 exitDirection;
         public void LeavePortal(PortalLink link)
         {
@@ -208,7 +249,11 @@ namespace SousChef.Plugin.Navigation
             link.GeometryReason = "exit_clearance";
             Vector3 exit = attach.position + attach.rotation * link.Receiver.m_ReceiverAnimation.m_TargetPositionValue + offset;
             link.RawExit = exit;
-            if (!SupportedExit(link, exit, out point)) return false;
+            if (!SupportedExit(link, exit, out point))
+            {
+                if (link.HasMoved) link.CrossesGap = true;
+                return false;
+            }
             if (link.GeometryObserved && (link.Exit - point).sqrMagnitude > .0025f) link.HasMoved = true;
             link.Exit = point; link.GeometryObserved = true; link.GeometryReason = "ready";
             return true;
@@ -225,7 +270,9 @@ namespace SousChef.Plugin.Navigation
             // The native receiver chooses the arrival point after the sender
             // animation and its delay. Only use a prediction to veto entry:
             // both the measured exit and the actual arrival stay checked.
-            Vector3 drift = link.ReceiverVelocity * (approach + link.SendDuration);
+            float horizon = approach + link.SendDuration;
+            if (link.RemainingDwell <= horizon) return false;
+            Vector3 drift = link.ReceiverVelocity * horizon;
             Vector3 point;
             return drift.sqrMagnitude < .0001f || SupportedExit(link, link.RawExit + drift, out point);
         }
