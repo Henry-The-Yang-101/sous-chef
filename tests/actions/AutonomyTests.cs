@@ -8,6 +8,7 @@ internal static partial class Program
 {
     private static void AutonomousOrders()
     {
+        JointDispatch();
         DirectedServingRoutes();
         DividedKitchen();
         LatePreparationBase();
@@ -112,6 +113,48 @@ internal static partial class Program
         Check(w.Tasks.Owns(top) && !w.Tasks.Owns(bottom) && w.Tasks.IntendedTarget == rack && w.Skills.Run.Operation == "pick_up",
             "a returned stack must first dispense its exposed plate through the rack, never a buried plate");
         w.Tasks.Cancel("test");
+    }
+
+    private static void JointDispatch()
+    {
+        KitchenChoice Job(string key, float time, float deadline, GameObject station = null)
+        {
+            return new KitchenChoice { Request = new TaskRequest { Action = key }, Target = station,
+                Offer = new WorkOffer { Class = 2, Remaining = time, Slack = deadline - time, Feasible = deadline >= time } };
+        }
+        var fast = Job("first", 3, 20);
+        var slow = Job("first", 14, 20);
+        var left = new List<KitchenChoice> { fast };
+        var right = new List<KitchenChoice> { slow };
+        var selected = KitchenDispatch.Select(left, right);
+        Check(selected[0] == fast && selected[1] == null,
+            "two quotes for one ticket give the shorter trip to one chef, despite the longer trip's lower slack");
+        var second = Job("second", 6, 30);
+        left.Add(second);
+        selected = KitchenDispatch.Select(left, right);
+        Check(selected[0] == second && selected[1] == slow,
+            "the flexible chef leaves the shared job for the chef without an alternative");
+        var nearby = Job("second", 4, 30);
+        right.Add(nearby);
+        selected = KitchenDispatch.Select(left, right);
+        Check(selected[0] == fast && selected[1] == nearby, "minimize total travel for the same ticket set");
+        var station = new GameObject("shared board");
+        fast.Target = slow.Target = second.Target = nearby.Target = station;
+        selected = KitchenDispatch.Select(left, right);
+        Check(selected[0] == fast && selected[1] == null, "two seats cannot dispatch to the same resource");
+        fast.Interrupts = true;
+        selected = KitchenDispatch.Select(left, right);
+        Check(selected[0] == null && selected[1] == slow, "prefer an idle seat over interrupting a teammate");
+        var doomed = Job("first", 25, 20);
+        selected = KitchenDispatch.Select(left, new List<KitchenChoice> { doomed });
+        Check(selected[0] == fast && selected[1] == null, "never switch a feasible ticket to an infeasible route");
+        var shortfall = Job("late", 6, 5);
+        Check(KitchenDispatch.Select(new List<KitchenChoice> { doomed, shortfall })[0] == shortfall,
+            "the closest deadline miss gets the last chance when no estimate fits");
+        var rescue = Job("rescue", 2, 2);
+        rescue.Offer.Class = 0;
+        Check(KitchenDispatch.Select(new List<KitchenChoice> { fast, rescue })[0] == rescue,
+            "urgent safety work preempts the normal ticket order");
     }
 
     private static void DirectedServingRoutes()

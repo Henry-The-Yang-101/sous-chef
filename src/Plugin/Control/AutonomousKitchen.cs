@@ -254,37 +254,31 @@ namespace SousChef.Plugin.Control
                     if (cook.Choice != null) taken.Add(cook.Choice.Key);
                 }
 
-                var proposals = new Dictionary<Cook, List<KitchenChoice>>();
-                foreach (var cook in cooks)
+                var proposals = new List<KitchenChoice>[cooks.Count];
+                for (int i = 0; i < cooks.Count; i++)
                 {
+                    var cook = cooks[i];
                     var control = cook.Control;
+                    proposals[i] = new List<KitchenChoice>();
                     if (control.unavailable != null || control.makingSpace) continue;
                     bool busy = cook.Choice != null;
                     if (busy && (cook.Choice.Request.Assembly == null || !control.tasks.CanReassign ||
                         control.tasks.ProtectingBatch() || ActionObservations.Held(control.target) != null)) continue;
-                    proposals.Add(cook, cook.Planner.Choices(control.target, orders, taken, busy));
+                    foreach (var choice in cook.Planner.Choices(control.target, orders, taken, busy))
+                    {
+                        float retry;
+                        if (taken.Contains(choice.Key) || cook.RetryAfter.TryGetValue(choice.Key, out retry) && elapsed < retry) continue;
+                        choice.Interrupts = busy;
+                        proposals[i].Add(choice);
+                    }
                 }
-                // Compare the same priority classes across seats. Prefer idle
-                // capacity over interrupting useful work for a shared duty.
-                while (proposals.Count != 0)
+                var selected = KitchenDispatch.Select(proposals);
+                for (int i = 0; i < selected.Length; i++)
                 {
-                    Cook winner = null; KitchenChoice best = null;
-                    foreach (var pair in proposals)
-                        foreach (var choice in pair.Value)
-                        {
-                            float retry;
-                            if (taken.Contains(choice.Key) || pair.Key.RetryAfter.TryGetValue(choice.Key, out retry) && elapsed < retry) continue;
-                            if (winner != null && choice.Offer.Class == best.Offer.Class && (pair.Key.Choice == null) != (winner.Choice == null))
-                            {
-                                if (winner.Choice == null) continue;
-                            }
-                            else if (!choice.Offer.PreferTo(best == null ? null : best.Offer)) continue;
-                            best = choice; winner = pair.Key;
-                        }
-                    if (winner == null) break;
-                    proposals.Remove(winner);
-                    if (winner.Choice != null) Yield(winner, "urgent_" + best.Request.Action);
-                    if (Start(winner, best)) taken.Add(best.Key);
+                    var job = selected[i];
+                    if (job == null) continue;
+                    if (job.Interrupts) Yield(cooks[i], "urgent_" + job.Request.Action);
+                    Start(cooks[i], job);
                 }
             }
             private void Yield(Cook cook, string why)
