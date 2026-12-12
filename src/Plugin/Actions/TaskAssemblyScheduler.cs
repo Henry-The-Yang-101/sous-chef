@@ -501,6 +501,11 @@ namespace SousChef.Plugin.Actions
                     throw new InvalidOperationException("assembly_composition_changed_after_transfer");
                 assembly.Additions++;
                 assembly.Record("transfer_verified", stage, item, target);
+                // The pickup claim belongs to this portion. Once transferred,
+                // any later contents belong to the next user of the vessel.
+                // The current hand and any active stage still reserve the
+                // physical container until it has actually been put down.
+                if (Coordinated) ownedFood.Remove(item);
                 foreach (var owner in assembly.Stages)
                     if (owner != stage && System.Object.ReferenceEquals(owner.Vessel, item)) owner.Vessel = null;
             }

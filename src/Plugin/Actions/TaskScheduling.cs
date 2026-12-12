@@ -60,7 +60,7 @@ namespace SousChef.Plugin.Actions
             if (finished.Phase == "pick_up")
             {
                 var held = ActionObservations.Held(chef);
-                if (held != null && !Foreign(held)) ownedFood.Add(held);
+                if (held != null && !Foreign(held) && (!Coordinated || !EmptyCookware(held))) ownedFood.Add(held);
                 ownedBoards.Remove(finished.Target);
             }
             if (finished.Phase == "work_at" && finished.Target.GetComponent<ServerWorkstation>() != null)

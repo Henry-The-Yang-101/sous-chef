@@ -18,6 +18,7 @@ internal static partial class Program
         RemotePlating();
         HeatAccessTransfer();
         TimedShipment();
+        RefilledPan();
         IdleCargo();
         LatePreparationBase();
         var w = new World();
@@ -311,11 +312,12 @@ internal static partial class Program
         w.Tasks.Cancel("test");
     }
 
-    private static TaskRequest CookingBatch(World w, out GameObject burner, out GameObject pan, out ServerCookingHandler handler)
+    private static TaskRequest CookingBatch(World w, out GameObject burner, out GameObject pan, out ServerCookingHandler handler,
+        params AssembledDefinitionNode[] extras)
     {
         burner = w.Delivery(); burner.Add(new Pickup()); burner.Add(new ServerCookingStation());
         var plate = AssemblyPlate(w, w.Delivery());
-        pan = new GameObject("batch"); pan.Add(new Pickup()); pan.Add(new PhysicalAttachment());
+        pan = new GameObject("batch"); pan.Add(new Pickup()); pan.Add(new PhysicalAttachment()); pan.Add(new IngredientTransfer());
         pan.Add(new ServerIngredientContainer()).Contents.Add(Leaf("grain"));
         var step = new CookingStepData { m_uID = 11 };
         pan.Add(new CookingHandler { m_cookingType = step }); pan.Add(new CookableContainer());
@@ -323,10 +325,27 @@ internal static partial class Program
         burner.GetComponent<ServerAttachStation>().Item = pan;
         var goal = new CookedCompositeAssembledNode { m_composition = new[] { Leaf("grain") }, m_cookingStep = step,
             m_progress = CookedCompositeOrderNode.CookingProgress.Cooked };
-        var request = AssemblyJob(w, new[] { plate }, new GameObject[0], goal);
+        var request = AssemblyJob(w, new[] { plate }, new GameObject[0], new AssembledDefinitionNode[] { goal }.Concat(extras).ToArray());
         request.Assembly.Equipment.Add(w.Navigation.RegisterItem(pan));
         request.Assembly.Equipment.Add(w.IdOf(burner));
         return request;
+    }
+
+    private static void RefilledPan()
+    {
+        var w = new World();
+        var request = CookingBatch(w, out _, out var pan, out var handler, Leaf("salad"));
+        handler.m_ServerData.m_cookingState = ProcessingState.Completed;
+        w.Tasks.Coordinated = true;
+        w.Tasks.ReservedByOther = (_, _) => false;
+        StartAssembly(w, request);
+        Check(DriveAssembly(w, 48) == 1 && w.Tasks.Run.Running && w.Carrier.Item == null,
+            "after plating one batch the cook parks its pan and waits on a different ingredient");
+        Check(!w.Tasks.Reserves(pan), "a returned empty pan is available");
+        pan.GetComponent<ServerIngredientContainer>().Contents.Add(Leaf("second batch"));
+        Check(!w.Tasks.Reserves(pan) && !w.Tasks.ReservationIds().Contains(pan.GetInstanceID()),
+            "another chef refilling a released pan cannot revive the old ticket's claim");
+        w.Tasks.Cancel("test");
     }
 
     private static void HeatAccessTransfer()
