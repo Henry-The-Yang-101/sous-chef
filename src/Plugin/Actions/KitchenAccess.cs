@@ -11,8 +11,8 @@ namespace SousChef.Plugin.Actions
     // successes while a moving floor is rebuilding its route tree.
     internal sealed class KitchenAccess
     {
-        internal KitchenAccess Peer;
-        internal int Player;
+        internal KitchenAccess Peer { get; set; }
+        internal int Player { get; set; }
         private readonly Dictionary<GameObject, float> routes = new Dictionary<GameObject, float>();
         private readonly HashSet<GameObject> current = new HashSet<GameObject>();
         private readonly Dictionary<GameObject, CounterMotion> visits = new Dictionary<GameObject, CounterMotion>();
