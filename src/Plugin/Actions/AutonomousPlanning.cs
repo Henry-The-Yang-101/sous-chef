@@ -1,0 +1,175 @@
+using System;
+using System.Collections.Generic;
+using SousChef.Core;
+using UnityEngine;
+
+namespace SousChef.Plugin.Actions
+{
+    // One unit of demand is an actual ticket, not a recipe name. A duty has
+    // one owner until its next verified completion or a change of assignment.
+    internal sealed class KitchenChoice
+    {
+        public TaskRequest Request;
+        public WorkOffer Offer;
+        public string Key { get { return Request.Assembly == null ? Request.Action : Request.Assembly.Order; } }
+        public GameObject Target;
+    }
+
+    internal sealed partial class TaskActions
+    {
+        internal bool Coordinated { get; set; }
+        internal long Steps { get { return verifiedInteractions; } }
+        internal bool CanReassign { get { return !navigation.NativeTeleportInProgress(chef) && (!childStarted || child.CanRetry); } }
+        internal GameObject IntendedTarget { get { return step == null ? null : step.Target; } }
+        internal bool Reserves(GameObject item)
+        {
+            if (item == null || !Run.Running) return false;
+            // Reserve the destination while walking, not just after the input
+            // edge. A board also owns its successor when chopping replaces food.
+            var destination = IntendedTarget;
+            return item == destination || destination != null && ActionObservations.Occupant(destination) == item ||
+                item == ActionObservations.Held(chef) || Owns(item);
+        }
+
+        internal bool ProtectingBatch()
+        {
+            if (assembly == null) return false;
+            foreach (var stage in assembly.Stages)
+                if (stage.Processing && stage.Vessel != null && !LogisticsInventory.Empty(stage.Vessel) && !TaskNative.Burnt(stage.Vessel))
+                    foreach (var station in assembly.Equipment)
+                        if (TaskNative.Equipment(station) && ActionObservations.Occupant(station) == stage.Vessel) return true;
+            return false;
+        }
+
+        // Match each plate, including one already on its way to the window,
+        // against at most one ticket. Prefer unassigned copies of the recipe.
+        internal static HashSet<string> CoveredOrders(List<AssemblyOrder> orders, IEnumerable<GameObject> plates,
+            HashSet<string> assigned)
+        {
+            var covered = new HashSet<string>();
+            var seen = new HashSet<GameObject>();
+            foreach (var plate in plates)
+            {
+                if (plate == null || !seen.Add(plate) || plate.GetComponent<ServerPlate>() == null || LogisticsInventory.Empty(plate)) continue;
+                var contents = RecipeProof.Composition(plate);
+                AssemblyOrder best = null;
+                foreach (var order in orders)
+                {
+                    if (covered.Contains(order.Id) || !AssemblyResources.PlateFits(order, plate, contents) ||
+                        !RecipeProof.Equal(contents, order.Goal)) continue;
+                    if (best == null || assigned.Contains(best.Id) && !assigned.Contains(order.Id) ||
+                        assigned.Contains(best.Id) == assigned.Contains(order.Id) && order.Ticket.Remaining < best.Ticket.Remaining)
+                        best = order;
+                }
+                if (best != null) covered.Add(best.Id);
+            }
+            return covered;
+        }
+
+        private IEnumerable<GameObject> VisibleMeals()
+        {
+            foreach (var entry in inventory.Items) if (!entry.Supply) yield return entry.Item;
+            foreach (var held in inventory.OtherHeldItems) yield return held;
+        }
+
+        private float TravelSeconds(GameObject destination)
+        {
+            if (destination == null || destination == ActionObservations.Held(chef)) return 0;
+            float distance = inventory.DistanceTo(destination);
+            if (distance == Single.MaxValue) distance = Vector3.Distance(chef.transform.position, destination.transform.position);
+            return distance / Math.Max(.1f, chef.Movement.RunSpeed);
+        }
+
+        // Forecast the real next dependency with the same reachability, stock,
+        // transfer and preparation checks as execution. No input or reservation
+        // is issued by this disposable planning view.
+        private KitchenChoice QuoteOrder(AssemblyOrder order)
+        {
+            assembly = new AssemblySchedule { Automatic = true, Order = order };
+            assembly.Initialize();
+            RefreshAssemblyResources();
+            assembly.Base = SelectAssemblyBase();
+            SelectAssemblyWorkspace();
+            var next = SelectAssemblyWork();
+            if (next == null || next.Utility == "wash_plate" || next.Storage) return null;
+            var target = next.Destination;
+            if (next.Operation == "pick_component")
+            {
+                var entry = AssemblyEntry(next.Source);
+                if (entry != null) target = entry.Source;
+            }
+            float travel = TravelSeconds(target);
+            float work = 2 + travel;
+            foreach (var need in AssemblyNeeds())
+            {
+                bool chop = assembly.Supplies.Exists(source => {
+                    var spawner = source.GetComponent<PickupItemSpawner>();
+                    return spawner != null && spawner.m_itemPrefab != null && spawner.m_itemPrefab.GetComponent<WorkableItem>() != null &&
+                        AssemblyPreparation.Produces(spawner.m_itemPrefab, need.Goal);
+                });
+                work += chop ? 7 : 3;
+            }
+            float passive = 0;
+            foreach (var stage in assembly.Stages)
+            {
+                if (!stage.Processing || StageComplete(stage)) continue;
+                work += 3;
+                float remaining = stage.Vessel == null ? Single.MaxValue : TaskNative.Remaining(stage.Vessel, stage.Mixing);
+                passive = Math.Max(passive, remaining == Single.MaxValue ? ProcessingBudget(stage.Mixing) : remaining);
+            }
+            float slack = order.Expires ? order.Ticket.Remaining - work - passive : Single.MaxValue;
+            return new KitchenChoice { Request = new TaskRequest { Action = "assemble_dish", Assembly = new AssemblyRequest { Order = order.Id } },
+                Target = target, Offer = new WorkOffer { Class = next.Rescue ? 0 : 2, Stage = next.Operation,
+                    Reason = order.Recipe.name, Slack = slack, Feasible = slack >= 0, Remaining = work, PassiveSeconds = passive } };
+        }
+
+        private KitchenChoice Duty(string action, GameObject target, int priority, float deadline = Single.MaxValue)
+        {
+            float cost = TravelSeconds(target);
+            return new KitchenChoice { Request = new TaskRequest { Action = action }, Target = target,
+                Offer = new WorkOffer { Class = priority, Reason = action, Stage = action, Remaining = cost + 1,
+                    Slack = deadline == Single.MaxValue ? deadline : deadline - cost } };
+        }
+
+        internal List<KitchenChoice> Choices(PlayerControls actor, List<AssemblyOrder> orders, HashSet<string> assigned, bool dutiesOnly)
+        {
+            var choices = new List<KitchenChoice>();
+            chef = actor;
+            inventory.BeginObservation();
+            try
+            {
+                RefreshWorld();
+                if (FireAvailable()) choices.Add(Duty("put_out_fire", null, 0, 0));
+                var ready = ProcessingStation(true, true);
+                if (ready != null)
+                    choices.Add(Duty("monitor_equipment", ready, 0, TaskNative.Remaining(ActionObservations.Receiver(ready), TaskNative.IsMixer(ready), true)));
+                GameObject window;
+                var dish = PlatedDish(out window);
+                if (dish != null)
+                {
+                    float expiry;
+                    DishExpiry(dish.Item, window, out expiry);
+                    choices.Add(Duty("deliver_completed_dishes", dish.Source, 1, expiry));
+                }
+                if (dutiesOnly) return choices;
+                var burnt = BurntSource();
+                if (burnt != null && RubbishBin() != null) choices.Add(Duty("toss_burnt_food", burnt.Source, 1));
+                var sink = Sink();
+                if (sink != null && !Foreign(sink) && HasDirtyDishes(sink))
+                {
+                    bool clean = inventory.Items.Exists(item => item.CleanPlate && !item.InUse && !Foreign(LogisticsChecks.Payload(item)));
+                    choices.Add(Duty("wash_dishes", sink, clean ? 3 : 1));
+                }
+                var covered = CoveredOrders(orders, VisibleMeals(), assigned);
+                foreach (var order in orders)
+                {
+                    if (assigned.Contains(order.Id) || covered.Contains(order.Id)) continue;
+                    var choice = QuoteOrder(order);
+                    if (choice != null) choices.Add(choice);
+                }
+                return choices;
+            }
+            finally { assembly = null; inventory.EndObservation(); }
+        }
+    }
+}

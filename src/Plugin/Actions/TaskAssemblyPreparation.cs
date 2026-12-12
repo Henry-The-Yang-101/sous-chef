@@ -52,7 +52,7 @@ namespace SousChef.Plugin.Actions
             var seen = new HashSet<GameObject>();
             foreach (var item in assembly.Components.Concat(assembly.Equipment).Concat(
                 assembly.Bases.Where(item => item != null && item.GetComponent<PreparationContainer>() != null)))
-                if (item != null && seen.Add(item) && !assembly.Stages.Exists(stage => stage.Vessel == item) && AssemblyResources.Ready(item))
+                if (item != null && !Foreign(item) && seen.Add(item) && !assembly.Stages.Exists(stage => stage.Vessel == item) && AssemblyResources.Ready(item))
                 {
                     var composition = RecipeProof.Composition(item);
                     if (assembly.Stages.Exists(stage => RecipeProof.Subset(composition, stage.Inputs))) ready.AddRange(RecipeProof.Parts(composition));
@@ -89,7 +89,7 @@ namespace SousChef.Plugin.Actions
                 LogisticsItem best = null; float score = Single.MaxValue; GameObject existing = null;
                 foreach (var item in assembly.Components)
                 {
-                    if (item == null || reserved.Contains(item) || item.GetComponent<WorkableItem>() == null || !AssemblyPreparation.Produces(item, need.Goal)) continue;
+                    if (item == null || Foreign(item) || reserved.Contains(item) || item.GetComponent<WorkableItem>() == null || !AssemblyPreparation.Produces(item, need.Goal)) continue;
                     // Existing raw portions count even while another chef holds
                     // them. A dispenser must not duplicate that demand.
                     existing = item;
@@ -101,7 +101,7 @@ namespace SousChef.Plugin.Actions
                 if (best == null && existing == null)
                     foreach (var entry in inventory.Items)
                     {
-                        if (!entry.Supply || !assembly.Supplies.Contains(entry.Source) || AssemblyDeferred(entry.Source) ||
+                        if (!entry.Supply || Foreign(entry.Source) || !assembly.Supplies.Contains(entry.Source) || AssemblyDeferred(entry.Source) ||
                             !AssemblyPreparation.Produces(entry.Item, need.Goal) || !AssemblyObtainable(entry, "move_item", probeUnknown)) continue;
                         float cost = AssemblyApproachCost(entry.Source, null, probeUnknown);
                         if (cost < score) { best = entry; score = cost; }

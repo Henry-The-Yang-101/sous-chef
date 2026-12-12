@@ -12,7 +12,7 @@ namespace SousChef.Plugin
     [BepInPlugin("dev.souschef.observer", "Sous Chef Observer", BridgePlugin.Version)]
     public sealed class BridgePlugin : BaseUnityPlugin
     {
-        internal const string Version = "0.8.15";
+        internal const string Version = "0.9.0";
         private StreamServer server, gameplayServer, harnessServer;
         private SceneCapture harnessCapture;
         private long harnessSequence;
@@ -21,6 +21,7 @@ namespace SousChef.Plugin
         private float nextGameplay, gameplayInterval;
         private SceneCapture capture;
         private ChefControl control;
+        private ChefControl.AutonomousKitchen team;
         private PushToTalk pushToTalk;
         private WorkerHost worker;
         private readonly string session = Guid.NewGuid().ToString("N");
@@ -65,6 +66,9 @@ namespace SousChef.Plugin
                 try { pushToTalk = new PushToTalk(Config, session, LogWorkerError); }
                 catch (Exception e) { Logger.LogWarning("Push to talk unavailable: " + e); }
                 control = new ChefControl(controlPort, session, pushToTalk == null ? (int?)null : pushToTalk.Port);
+                string mode = Environment.GetEnvironmentVariable("SOUS_CHEF_MODE");
+                if (mode == "auto" || mode == "auto-assist")
+                    team = new ChefControl.AutonomousKitchen(control, mode == "auto");
                 Application.runInBackground = true;
                 harnessCapture = new SceneCapture(session, ":view");
                 harnessServer = new StreamServer(0, Json.Object("type", "hello", "protocolVersion", 1,
@@ -94,8 +98,8 @@ namespace SousChef.Plugin
             if (pushToTalk != null) pushToTalk.Tick();
             if (control != null)
             {
-                try { control.Tick(KitchenGate.Inspect()); }
-                catch (Exception e) { Logger.LogError("Control disabled: " + e); control.Dispose(); control = null; }
+                try { var gate = KitchenGate.Inspect(); if (team == null) control.Tick(gate); else team.Tick(gate); }
+                catch (Exception e) { Logger.LogError("Control disabled: " + e); if (team != null) { team.Dispose(); team = null; } control.Dispose(); control = null; }
             }
             // Unity logging is also kept off worker threads.
             string error = System.Threading.Interlocked.Exchange(ref lastError, null);
@@ -207,6 +211,7 @@ namespace SousChef.Plugin
 
         private void CloseBridge()
         {
+            if (team != null) { team.Dispose(); team = null; }
             if (control != null) { control.Dispose(); control = null; }
             if (pushToTalk != null) { pushToTalk.Dispose(); pushToTalk = null; }
             if (harnessServer != null) { harnessServer.Dispose(); harnessServer = null; }

@@ -14,7 +14,7 @@ namespace SousChef.Plugin.Actions
             foreach (var sink in navigation.Targets())
             {
                 var washing = sink.GetComponent<ServerWashingStation>();
-                if (washing == null || AssemblyDeferred(sink) || ApproachCost(sink) == Single.MaxValue) continue;
+                if (washing == null || Foreign(sink) || AssemblyDeferred(sink) || ApproachCost(sink) == Single.MaxValue) continue;
                 var rack = ActionObservations.DryingStation(washing);
                 if (rack == null) continue;
                 var obstruction = SinkObstruction(sink, rack.gameObject);

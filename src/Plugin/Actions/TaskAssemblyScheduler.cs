@@ -74,9 +74,9 @@ namespace SousChef.Plugin.Actions
             var available = new List<AssembledDefinitionNode>();
             var seen = new HashSet<GameObject>();
             foreach (var item in assembly.Components)
-                if (item != except && seen.Add(item) && AssemblyResources.Ready(item)) available.Add(RecipeProof.Composition(item));
+                if (item != except && !Foreign(item) && seen.Add(item) && AssemblyResources.Ready(item)) available.Add(RecipeProof.Composition(item));
             foreach (var item in assembly.Equipment)
-                if (item != except && seen.Add(item) && AssemblyResources.Ready(item)) available.Add(RecipeProof.Composition(item));
+                if (item != except && !Foreign(item) && seen.Add(item) && AssemblyResources.Ready(item)) available.Add(RecipeProof.Composition(item));
             return available;
         }
         private bool ProcessingStationFor(AssemblySchedule.Stage stage, GameObject station)

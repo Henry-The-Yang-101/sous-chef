@@ -211,7 +211,7 @@ namespace SousChef.Plugin.Control
             // The browser may be in front while the catalogue is observed.
             // Advance read-only previews under the observation gates; never
             // advance input-owning actions without the normal input gates.
-            if (observationAllowed &&
+            if (team == null && observationAllowed &&
                 lease.Owner(Now) == 0 && navigation.Action.State == "idle" && !interactions.Run.Running && !logistics.Run.Running && !tasks.Run.Running)
                 throwOptions.Tick(target);
             else throwOptions.Reset();
@@ -312,10 +312,14 @@ namespace SousChef.Plugin.Control
                     return Json.Object("type", "reply", "id", command.Id, "ok", true, "control", Describe(client), "receipt", receipt.Describe());
                 }
             }
-            if (command.Scheduled) error = EnqueueKitchen(client, command, receipt);
+            if (team != null && !team.stopped && command.Operation != "status" && command.Operation != "actions" &&
+                command.Operation != "stop" && command.Operation != "cancel" && command.Operation != "cancel_current")
+                error = "autonomous_mode_active";
+            else if (command.Scheduled) error = EnqueueKitchen(client, command, receipt);
             else if (command.Operation == "schedule_hold") { SetKitchenHold(command.Priority, command.DutyMask); receipt.State = "succeeded"; }
             else if (command.Operation == "stop" || command.Operation == "cancel" || command.Operation == "cancel_current")
             {
+                if (team != null) team.Stop();
                 dispatchGeneration++; Revoke("stopped", command.Operation == "cancel_current"); navigation.Stop("stopped"); CaptureReceipt();
                 if (receipt != null) { receipt.State = "succeeded"; receipt.Reason = "stopped"; }
             }
@@ -400,7 +404,7 @@ namespace SousChef.Plugin.Control
         public object Describe(int client)
         {
             int owner = lease.Owner(Now);
-            return Json.Object("kitchenEpoch", kitchenEpoch, "dispatchGeneration", dispatchGeneration, "receiptProtocolVersion", 1, "taskSuspensionVersion", 1, "kitchenSchedulerVersion", 1, "kitchenScheduler", DescribeKitchen(), "player", PlayerNumber, "navigation", navigation.Describe(), "action", lastWasTask ? tasks.Describe() : lastWasLogistics ? logistics.Describe() : interactions.Describe(), "available", unavailable == null, "reason", unavailable,
+            return Json.Object("autonomy", team == null ? null : team.Describe(), "kitchenEpoch", kitchenEpoch, "dispatchGeneration", dispatchGeneration, "receiptProtocolVersion", 1, "taskSuspensionVersion", 1, "kitchenSchedulerVersion", 1, "kitchenScheduler", DescribeKitchen(), "player", PlayerNumber, "navigation", navigation.Describe(), "action", lastWasTask ? tasks.Describe() : lastWasLogistics ? logistics.Describe() : interactions.Describe(), "available", unavailable == null, "reason", unavailable,
                 "roundId", localRound ? (object)roundSequence : null,
                 "worker", WorkerHost.Current == null ? Json.Object("state", "disabled") : Json.Object("state", WorkerHost.Current.Ready ? "ready" : "fallback", "pid", WorkerHost.Current.ProcessId, "error", WorkerHost.Current.Error, "encodedMessages", WorkerHost.Current.EncodedMessages, "throwBatches", WorkerHost.Current.Flights == null ? 0L : WorkerHost.Current.Flights.CompletedBatches),
                 "claimed", owner != 0, "ownedByYou", client != 0 && owner == client, "suspended", suspendedAt >= 0,

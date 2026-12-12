@@ -13,6 +13,7 @@ import time
 import uuid
 
 from build import DEFAULT_GAME, build
+from launch import add_modes
 from toolchain import ROOT, TOOLS
 
 DEFAULT_RUNTIME = ROOT / '.local/native-player'
@@ -110,6 +111,7 @@ def start(args):
     with (runtime / 'launcher.log').open('w') as log:
         process = subprocess.Popen([
             sys.executable, str(ROOT / 'scripts/launch.py'), '--game', str(args.game),
+            *(['--' + args.mode] if getattr(args, 'mode', None) else []),
             '--doorstop-target-assembly', str(bep / 'core/BepInEx.Preloader.dll'),
             '-batchmode', '-nographics', '-logFile', str(runtime / 'player.log'),
         ], cwd=ROOT, env=env, stdin=subprocess.DEVNULL, stdout=log, stderr=log, start_new_session=True)
@@ -280,6 +282,7 @@ def main():
     parser.add_argument('--timeout', type=float, default=90)
     sub = parser.add_subparsers(dest='operation', required=True)
     launch = sub.add_parser('start')
+    add_modes(launch)
     launch.add_argument('--dlc', type=int, default=-1)
     launch.add_argument('--port-base', type=int, default=24702)
     launch.add_argument('--level', default='s_wizard_school_3_4')

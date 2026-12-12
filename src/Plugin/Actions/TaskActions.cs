@@ -43,7 +43,7 @@ namespace SousChef.Plugin.Actions
         private IEnumerator<TaskStep> plan;
         private TaskStep step;
         private bool childStarted;
-        private long completed, completedSteps;
+        private long completed, completedSteps, verifiedInteractions;
         private string waitingReason;
         private string observationError;
         private float retryAt;
@@ -75,6 +75,7 @@ namespace SousChef.Plugin.Actions
         }
         public string Start(PlayerControls actor, int owner, ControlCommand command)
         {
+            if (owner <= 0) return "invalid_task_owner";
             if (Run.Running || child.Run.Running || navigation.Action.State != "idle") return "action_in_progress";
             TaskDefinition definition;
             if (command.Task == null || !definitions.TryGetValue(command.Task.Action, out definition)) return "unsupported_task";
@@ -93,7 +94,7 @@ namespace SousChef.Plugin.Actions
             // generic availability cannot turn an expired allocation into a wait.
             if (!definition.Available(request)) return "task_not_available";
             pendingDeliveries.Clear(); nextDeliveryCheck = 0;
-            preparation = null; completed = completedSteps = 0; childStarted = false; waitingReason = null; observationError = null; handoffEvidence = null; step = null; plan = definition.Plan().GetEnumerator(); retryAt = 0;
+            preparation = null; completed = completedSteps = verifiedInteractions = 0; childStarted = false; waitingReason = null; observationError = null; handoffEvidence = null; step = null; plan = definition.Plan().GetEnumerator(); retryAt = 0;
             command.Indefinite = true; Run.Start(owner, command, Time.realtimeSinceStartup); input(0); return null;
         }
         public void Tick()
@@ -112,7 +113,7 @@ namespace SousChef.Plugin.Actions
                 if (navigation.NativeTeleportInProgress(chef)) return;
                 ObserveDeliveries();
                 ObserveHandsRecovery();
-                if (!child.Run.Running && navigation.Action.State == "idle") handoffThrows.Tick(chef);
+                if (!Coordinated && !child.Run.Running && navigation.Action.State == "idle") handoffThrows.Tick(chef);
                 if (childStarted)
                 {
                     if (ReconcileHands()) return;
@@ -141,7 +142,7 @@ namespace SousChef.Plugin.Actions
                         if (!ActionRecovery.Transient(child.Run.Reason)) { Finish(child.Run.State == "cancelled" ? "cancelled" : "failed", child.Run.Reason); return; }
                         Wait(child.Run.Reason); return;
                     }
-                    step.Succeeded = true; ObserveWorkOwnership(step);
+                    step.Succeeded = true; ObserveWorkOwnership(step); verifiedInteractions++;
                     completedSteps++; step = null;
                 }
                 if (step != null && step.Progress != null)
@@ -176,7 +177,7 @@ namespace SousChef.Plugin.Actions
                 if (ReconcileHands()) return;
                 Run.Advance(step.Phase); waitingReason = null;
                 if (step.Progress != null) return;
-                if (step.Ready != null && !step.Ready())
+                if (Coordinated && (Foreign(step.Target) || Foreign(ActionObservations.Occupant(step.Target))) || step.Ready != null && !step.Ready())
                 {
                     // Like a failed child precondition, no button has been pressed.
                     string phase = step.Phase; if (step.ReplanOnBlock) step = null;
