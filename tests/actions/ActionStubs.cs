@@ -231,7 +231,7 @@ public class ServerFlammable : MonoBehaviour
 
 public class ServerDirtyPlateStack : MonoBehaviour { }
 public class SprayingUtensil : MonoBehaviour { }
-public class ServerSprayingUtensil : MonoBehaviour { }
+public class ServerSprayingUtensil : MonoBehaviour { public bool IsInSpray(Transform target) { return true; } }
 public class ServerFireExtinguishSpray : ServerSprayingUtensil { }
 public class ServerWaterGunSpray : ServerFireExtinguishSpray { }
 public class ServerWashable : MonoBehaviour { }

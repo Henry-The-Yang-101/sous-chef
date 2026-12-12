@@ -18,6 +18,7 @@ internal static partial class Program
         RemotePlating();
         HeatAccessTransfer();
         SpoiledBatch();
+        FireProgress();
         TimedShipment();
         RefilledPan();
         IdleCargo();
@@ -405,6 +406,23 @@ internal static partial class Program
         cleaner.ReservedByOther = (_, target) => target == station;
         Check(!CleanupOffered(), "disposal cannot take a vessel from the other chef's reserved station");
         w.Tasks.Cancel("test");
+    }
+
+    private static void FireProgress()
+    {
+        var w = new World();
+        var tool = new GameObject("extinguisher");
+        tool.Add(new ServerFireExtinguishSpray());
+        w.Hold(tool);
+        w.Tasks.ConfigureScheduling(w.Chef, new TaskRequest { Action = "put_out_fire" });
+        var flags = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
+        var spray = typeof(TaskActions).GetMethod("SprayUntil", flags);
+        bool burning = true;
+        var step = (TaskStep)spray.Invoke(w.Tasks, new object[] { tool, w.Target, "extinguishing",
+            (System.Func<bool>)(() => !burning) });
+        Check(!step.Progress() && w.Tasks.Steps == 0, "pressing spray alone cannot extend a stalled job");
+        burning = false;
+        Check(step.Progress() && w.Tasks.Steps == 1, "a verified extinguished fire is progress even when other fires remain");
     }
 
     private static void TimedShipment()

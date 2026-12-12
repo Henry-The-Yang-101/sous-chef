@@ -40,13 +40,20 @@ namespace SousChef.Plugin.Actions
         }
         private TaskStep SprayUntil(GameObject tool, GameObject target, string phase, Func<bool> complete)
         {
-            float retry = 0;
+            float retry = 0; bool applied = false;
             return new TaskStep { Phase = phase, Progress = delegate {
                 if (!System.Object.ReferenceEquals(ActionObservations.Held(chef), tool)) throw new InvalidOperationException("spray_tool_changed");
-                if (complete()) { input(0); return true; }
+                if (complete())
+                {
+                    // Spraying uses held input directly, without a child
+                    // interaction. Count a verified result on each target.
+                    if (applied) verifiedInteractions++;
+                    input(0); return true;
+                }
                 if (navigation.Action.State == "navigating") return false;
                 Component spray = TaskNative.Component<ServerSprayingUtensil>(tool);
-                if (target.activeInHierarchy && (bool)TaskNative.Call(spray, "IsInSpray", target.transform)) { input(2); return false; }
+                if (target.activeInHierarchy && (bool)TaskNative.Call(spray, "IsInSpray", target.transform))
+                { applied = true; input(2); return false; }
                 input(0);
                 if (Time.realtimeSinceStartup >= retry)
                 {
