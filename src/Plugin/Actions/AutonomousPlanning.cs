@@ -14,6 +14,7 @@ namespace SousChef.Plugin.Actions
         public AssemblyOrder Support;
         public AssembledDefinitionNode Portion;
         public bool Interrupts, SharedBoard;
+        public KitchenExchange Exchange;
         public string Key { get { return Support != null ? "prep_" + Support.Id : Request.Assembly == null ? Request.Action : Request.Assembly.Order; } }
         public GameObject Target;
     }
@@ -43,7 +44,8 @@ namespace SousChef.Plugin.Actions
             // Reserve the destination while walking, not just after the input
             // edge. A board also owns its successor when chopping replaces food.
             var destination = IntendedTarget;
-            return item == destination || destination != null && ActionObservations.Occupant(destination) == item ||
+            return exchange != null && (item == exchange.Item || item == exchange.Counter) ||
+                item == destination || destination != null && ActionObservations.Occupant(destination) == item ||
                 item == ActionObservations.Held(chef) || Owns(item);
         }
 
@@ -170,6 +172,11 @@ namespace SousChef.Plugin.Actions
                     float expiry;
                     DishExpiry(dish.Item, window, out expiry);
                     choices.Add(Duty("deliver_completed_dishes", dish.Source, 1, expiry));
+                }
+                if (dish == null && (!dutiesOnly || current != null && current.assembly?.Waiting != null))
+                {
+                    var exchangeJob = OfferExchange(orders);
+                    if (exchangeJob != null) choices.Add(exchangeJob);
                 }
                 if (dutiesOnly)
                 {

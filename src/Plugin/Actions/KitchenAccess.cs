@@ -14,13 +14,27 @@ namespace SousChef.Plugin.Actions
         internal KitchenAccess Peer;
         internal int Player;
         private readonly Dictionary<GameObject, float> routes = new Dictionary<GameObject, float>();
+        private readonly HashSet<GameObject> prep = new HashSet<GameObject>();
+        private bool hasCooker, hasMixer;
+        private bool HasEquipment { get { return hasCooker || hasMixer; } }
+        internal bool HasBoard { get; private set; }
+        internal bool HasWindow { get; private set; }
         private Collider floor;
         private float refreshAt;
         private bool complete, confirmed;
         private PlayerControls actor;
         private NavigationActions observer;
 
-        internal void Clear() { routes.Clear(); observer = null; actor = null; floor = null; refreshAt = 0; confirmed = complete = false; }
+        private void ClearRoles()
+        {
+            prep.Clear(); HasBoard = HasWindow = hasCooker = hasMixer = false;
+        }
+
+        internal void Clear()
+        {
+            ClearRoles(); routes.Clear(); observer = null; actor = null; floor = null; refreshAt = 0;
+            confirmed = complete = false;
+        }
         internal void Observe(PlayerControls player, NavigationActions navigation)
         {
             if (player == null || player.GroundCollider == null) { Clear(); return; }
@@ -36,6 +50,8 @@ namespace SousChef.Plugin.Actions
             foreach (Json.Record route in (List<object>)catalog["destinations"]) known.Add((int)route["objectInstanceId"]);
             foreach (var station in navigation.Targets())
             {
+                if (station.GetComponent<ServerAttachStation>() != null && known.Contains(station.GetInstanceID()))
+                { local.Add(station); continue; }
                 if (station.GetComponent<ServerWorkstation>() == null && station.GetComponent<PickupItemSpawner>() == null &&
                     station.GetComponent<ServerPlateStation>() == null && !TaskNative.Equipment(station)) continue;
                 if (known.Contains(station.GetInstanceID()) || !exhaustive && navigation.SharesCurrentSupport(station))
@@ -53,8 +69,21 @@ namespace SousChef.Plugin.Actions
             floor = support;
             complete = exhaustive;
             foreach (var station in reachable) routes[station] = now + 4;
+            ClearRoles();
+            // Classify a station once per catalogue, not per candidate portion.
             foreach (var target in new List<GameObject>(routes.Keys))
-                if (target == null || routes[target] < now) routes.Remove(target);
+            {
+                if (target == null || routes[target] < now) { routes.Remove(target); continue; }
+                bool board = target.GetComponent<ServerWorkstation>() != null;
+                if (board || target.GetComponent<PickupItemSpawner>() != null) prep.Add(target);
+                HasBoard |= board;
+                HasWindow |= target.GetComponent<ServerPlateStation>() != null;
+                if (TaskNative.Equipment(target))
+                {
+                    if (TaskNative.IsMixer(target)) hasMixer = true;
+                    else hasCooker = true;
+                }
+            }
         }
 
         internal bool OwnSide(GameObject target) { return target != null && routes.ContainsKey(target); }
@@ -64,28 +93,24 @@ namespace SousChef.Plugin.Actions
         {
             return Divided && !OwnSide(target) && (Peer.OwnSide(target) || !OnSupport(target) && Peer.OnSupport(target));
         }
-        internal bool HasWindow { get { return Any(target => target.GetComponent<ServerPlateStation>() != null); } }
-        internal bool HasBoard { get { return Any(target => target.GetComponent<ServerWorkstation>() != null); } }
-        internal bool HasProcessor(AssemblySchedule.Stage stage)
-        { return Any(target => AssemblyResources.StationFor(stage, target)); }
-        private bool Any(Predicate<GameObject> predicate)
-        {
-            foreach (var target in routes.Keys) if (target != null && predicate(target)) return true;
-            return false;
-        }
+        internal bool Shared(GameObject target) { return Peer != null && OwnSide(target) && Peer.OwnSide(target); }
+        internal bool HasProcessor(AssemblySchedule.Stage stage) { return stage.Mixing ? hasMixer : hasCooker; }
         internal bool Divided
         {
             get
             {
                 if (Peer == null || !confirmed || !Peer.confirmed || floor == null || Peer.floor == null || routes.Count == 0 || Peer.routes.Count == 0 ||
                     floor == Peer.floor && !(complete && Peer.complete)) return false;
-                return !Any(target => Peer.OwnSide(target) && (target.GetComponent<ServerWorkstation>() != null ||
-                    target.GetComponent<PickupItemSpawner>() != null));
+                // Opposite sides can share dispensers along the dividing
+                // counter while only one can cook and the other can chop.
+                if (HasBoard != Peer.HasBoard && HasEquipment != Peer.HasEquipment)
+                    return HasBoard != HasEquipment;
+                return !prep.Overlaps(Peer.prep);
             }
         }
         internal object Describe()
         {
-            return Json.Object("divided", Divided, "hasBoard", HasBoard, "stations", routes.Count, "complete", complete);
+            return Json.Object("divided", Divided, "hasBoard", HasBoard, "hasWindow", HasWindow, "stations", routes.Count, "complete", complete);
         }
     }
 

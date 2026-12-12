@@ -13,6 +13,7 @@ internal static partial class Program
         DividedKitchen();
         AssignedRelay();
         SharedBoard();
+        ExchangeCounters();
         LatePreparationBase();
         var w = new World();
         var plate = AssemblyPlate(w, w.Delivery());
@@ -289,6 +290,47 @@ internal static partial class Program
         Check(!planner.Choices(w.Chef, orders, assigned, false).Any(c => c.Support != null),
             "an addition on the lead chef's actual plate retires the relay without a second dispense");
         w.Tasks.Cancel("test");
+    }
+
+    private static void ExchangeCounters()
+    {
+        foreach (bool occupied in new[] { false, true })
+        {
+            var w = new World();
+            var holder = w.Delivery();
+            var plate = AssemblyPlate(w, holder, Leaf("sample"));
+            var surface = w.Delivery();
+            var cooker = w.Delivery(); cooker.Add(new ServerCookingStation());
+            AssemblyJob(w, new[] { plate }, new GameObject[0], Leaf("sample"));
+            var window = UnityEngine.Object.FindObjectsOfType<ServerPlateStation>().Single().gameObject;
+            var area = new KitchenAccess { Player = 1 };
+            area.Peer = new KitchenAccess { Player = 2, Peer = area };
+            var remote = new GameObject("second support").Add(new BoxCollider());
+            area.UpdateRoutes(w.Chef.GroundCollider, new[] { holder, surface, cooker }, true, 1);
+            area.Peer.UpdateRoutes(remote, new[] { window, w.Target }, true, 1);
+            w.Tasks.Coordinated = true;
+            w.Tasks.Area = area;
+            var orders = AssemblyOrders.Observe();
+            w.Tasks.Choices(w.Chef, orders, new HashSet<string>(), false);
+            var flags = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
+            var offer = typeof(TaskActions).GetMethod("OfferExchange", flags);
+            Check(offer.Invoke(w.Tasks, new object[] { orders }) == null, "a divided kitchen without a shared surface cannot exchange a plate");
+            area.Peer.UpdateRoutes(remote, new[] { window, w.Target, surface }, true, 2);
+            var choice = (KitchenChoice)offer.Invoke(w.Tasks, new object[] { orders });
+            Check(choice?.Exchange?.Item == plate && choice.Exchange.Counter == surface, "a matching plate is offered on a mutually reachable counter");
+            var command = new ControlCommand { Operation = "task", Id = "exchange", Task = choice.Request };
+            Check(w.Tasks.Start(w.Chef, 1, command) != null, "an unconfigured executor cannot stage a meal");
+            w.Tasks.ConfigureExchange(choice.Exchange);
+            Check(w.Tasks.Start(w.Chef, 1, command) == null && w.Tasks.Reserves(plate) && w.Tasks.Reserves(surface),
+                "the transfer reserves its exact cargo and counter");
+            var other = w.Ingredient("other");
+            if (occupied) surface.GetComponent<ServerAttachStation>().Item = other;
+            DriveAssembly(w);
+            if (occupied) Check(w.Tasks.Run.State == "blocked" && ActionObservations.Occupant(surface) == other,
+                "a late occupant cancels the handoff before an incorrect press");
+            else Check(w.Tasks.Run.State == "succeeded" && ActionObservations.Occupant(surface) == plate && w.Carrier.Item == null,
+                "verified transfer leaves the same plate for the chef with window access");
+        }
     }
 
     private static void SharedBoard()
