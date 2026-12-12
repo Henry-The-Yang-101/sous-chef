@@ -163,7 +163,11 @@ namespace SousChef.Plugin.Navigation
             if (!ApplyPlan()) return Action.Reason;
             return null;
         }
-        public void PrepareStances(PlayerControls player) { Refresh(player, true); }
+        // Throw planning needs the heights and connectors of the reachable
+        // floor. Keep a validated warm tree instead of discarding distant
+        // stances whenever a fresh search cannot reach them in one slice.
+        public void PrepareStances(PlayerControls player)
+        { Refresh(player, true, incremental: true, incrementalBudgetMilliseconds: PlanningBudgetMilliseconds); }
         public bool SharesCurrentSupport(GameObject target)
         { return target != null && physics.SharesCurrentSupport(target.transform.position); }
         public bool TryStance(Vector3 point, out Vector3 stance)
@@ -926,7 +930,9 @@ namespace SousChef.Plugin.Navigation
             foreach (int key in removed) identities.Remove(key);
             return new List<Destination>(found.Values);
         }
-        private void Refresh(PlayerControls player, bool force, bool alreadyRefreshed = false, bool incremental = false, double activeBudgetMilliseconds = PlanningBudgetMilliseconds, Destination requested = null)
+        private void Refresh(PlayerControls player, bool force, bool alreadyRefreshed = false, bool incremental = false,
+            double activeBudgetMilliseconds = PlanningBudgetMilliseconds, Destination requested = null,
+            double incrementalBudgetMilliseconds = IncrementalBudgetMilliseconds)
         {
             if (planning) return;
             if (!force && Time.realtimeSinceStartup - lastPlan < .1f) return;
@@ -982,7 +988,7 @@ namespace SousChef.Plugin.Navigation
                 prepareMilliseconds = watch.Elapsed.TotalMilliseconds;
                 var searchWatch = Stopwatch.StartNew();
                 double budget = requested != null ? activeBudgetMilliseconds :
-                    incremental && (searchReused || !hadIncremental) ? IncrementalBudgetMilliseconds : activeBudgetMilliseconds;
+                    incremental && (searchReused || !hadIncremental) ? incrementalBudgetMilliseconds : activeBudgetMilliseconds;
                 Func<bool> hasBudget = delegate { return searchWatch.Elapsed.TotalMilliseconds < budget && !physics.Overflow; };
                 WorkerHost worker = WorkerHost.Current;
                 bool workerReady = worker != null && worker.Ready;

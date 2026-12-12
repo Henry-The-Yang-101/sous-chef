@@ -1863,6 +1863,17 @@ internal static partial class Program
         w.Chef.transform.position=new Vector3(0,0,w.Chef.transform.position.z);item.transform.position=w.Chef.transform.position+new Vector3(0,1,.4f);planner.Prepare(w.Chef,item,w.Target);
         Check(!planner.From(w.Chef.transform.position,false,out plan),"unreachable target height is rejected instead of projecting a flat throw");
     }
+    // The mocked floor extends forever. Wait for this part of the real
+    // incremental route tree, independent of machine speed or simulator load.
+    private static void WarmThrowRoute(NavigationActions navigation,PlayerControls chef,Vector3 stance)
+    {
+        for(int i=0;i<200;i++)
+        {
+            navigation.Available(chef);
+            if(navigation.RouteCost(stance)<float.MaxValue)return;
+        }
+        throw new Exception("fixture never certified the expected release area");
+    }
     private static void HeightOptions()
     {
         var w=new World(t=>t.Add(new Catcher()));var item=w.Ingredient("tomato");item.Add(new Throwable());
@@ -1898,6 +1909,9 @@ internal static partial class Program
         for(int i=0;i<300 && !options.End();i++) options.Tick(w.Chef);
         Check(!options.Check(w.Target,out info) && (string)((Json.Record)info)["state"]=="unavailable","receiver above native apex without an elevated walking stance remains unavailable");
         w.Target.transform.position=Vector3.down*2;
+        float downTime;
+        ThrowTrajectory.FlightTime(-1.9f,8*Mathf.Tan(15*Mathf.Deg2Rad),-9.81f,.2f,.02f,out downTime);
+        WarmThrowRoute(w.Navigation,w.Chef,new Vector3(0,0,-ThrowTrajectory.Displacement(8,0,.2f,downTime,.02f)-.4f));
         Check(!options.Check(w.Target,out info),"lowered target is replanned instead of reusing an old flat arc");
         for(int i=0;i<300 && !options.Check(w.Target,out info);i++) options.Tick(w.Chef);
         Check(options.Check(w.Target,out info),"lower receiving surfaces can be offered with their longer native arc");
@@ -1931,7 +1945,7 @@ internal static partial class Program
             float height=p.z < -3 ? 0 : p.z < -1.4f ? (float)Math.Floor((p.z+3)/.4f+1)*.4f : 2;
             return d.y<-.9f && p.y>=height && p.y-height<=length ? new[] {new RaycastHit {collider=ramp,point=new Vector3(p.x,height,p.z),normal=Vector3.up,distance=p.y-height}} : new RaycastHit[0];};
         var elevatedNavigation=new NavigationActions((d,ms)=>{},()=>{});
-        for(int i=0;i<10;i++)elevatedNavigation.Available(w.Chef);planner=new ThrowPlanner();
+        WarmThrowRoute(elevatedNavigation,w.Chef,w.Target.transform.position-Vector3.forward*1.2f);planner=new ThrowPlanner();
         Check(planner.Prepare(w.Chef,item,w.Target)==null && !planner.From(w.Chef.transform.position,false,out pass),"raised receiver cannot be reached from the lower current pose");
         string found=FindPlan(planner,elevatedNavigation,out pass);
         Check(found==null && pass.Stance.y>1.9f && pass.WalkDistance>1,"planner climbs the reachable walking graph before throwing to a raised receiver");
