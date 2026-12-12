@@ -189,7 +189,7 @@ internal static partial class Program
         var board=typeof(TaskActions).GetMethod("Board",flags);
         catalog["complete"]=false;catalog["destinations"]=new List<object>();
         inventory.BeginObservation();inventory.Refresh(w.Chef,catalog);
-        var args=new object[] {item,null,false};
+        var args=new object[] {item,null,false,false};
         Check((GameObject)board.Invoke(w.Tasks,args)==w.Target,"incomplete discovery may propose a compatible board on the current support for active route validation");
         w.Target.GetComponent<Placement>().Accepts=cargo=>false;
         Check(board.Invoke(w.Tasks,args)==null && !(bool)args[1],"provisional preparation still respects native placement vetoes");

@@ -10,6 +10,7 @@ internal static partial class Program
     {
         JointDispatch();
         DirectedServingRoutes();
+        DirectedPreparationRoutes();
         DividedKitchen();
         AssignedRelay();
         SharedBoard();
@@ -226,6 +227,36 @@ internal static partial class Program
         w.Chef.GroundCollider = null;
         Check(w.Tasks.Choices(w.Chef, AssemblyOrders.Observe(), new HashSet<string>(), false).Count == 0,
             "a chef still airborne after transport cannot claim an unverified directed serving route");
+    }
+
+    private static void DirectedPreparationRoutes()
+    {
+        var w = new World();
+        var plate = AssemblyPlate(w, w.Delivery());
+        var raw = SpawnAssemblyIngredient(w, AssemblyRawPrefab(w, "onion"));
+        w.Target.GetComponent<ServerAttachStation>().Item = raw;
+        var request = AssemblyJob(w, new[] { plate }, new[] { raw }, Leaf("onion"));
+        w.Tasks.ConfigureScheduling(w.Chef, request);
+        var flags = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
+        var inventory = (LogisticsInventory)typeof(TaskActions).GetField("inventory", flags).GetValue(w.Tasks);
+        var quote = typeof(TaskActions).GetMethod("QuoteOrder", flags);
+        var catalog = (Json.Record)w.Navigation.Available(w.Chef);
+        catalog["complete"] = false;
+        catalog["destinations"] = new List<object>();
+        inventory.BeginObservation();
+        inventory.Refresh(w.Chef, catalog);
+        object[] args = { AssemblyOrders.Observe().Single() };
+        w.Tasks.Coordinated = true;
+        var choice = (KitchenChoice)quote.Invoke(w.Tasks, args);
+        Check(choice?.Target == w.Target && choice.Offer.Stage == "prepare_component",
+            "an existing portion on a board can request a directed route during a partial search");
+        w.Tasks.ReservedByOther = (_, item) => item == raw;
+        Check(quote.Invoke(w.Tasks, args) == null,
+            "directed preparation does not take over the partner's ingredient");
+        w.Tasks.ReservedByOther = null;
+        catalog["complete"] = true;
+        Check(quote.Invoke(w.Tasks, args) == null, "exhausted reachability cannot be overridden for a distant portion");
+        inventory.EndObservation();
     }
 
     private static void LatePreparationBase()

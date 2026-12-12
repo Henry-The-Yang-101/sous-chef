@@ -177,6 +177,8 @@ namespace SousChef.Plugin.Navigation
         public bool SharesCurrentSupport(GameObject target)
         { return target != null && physics.SharesCurrentSupport(target.transform.position); }
         internal bool HasWalkway(Collider floor) { return physics.HasWalkway(floor); }
+        internal bool HasWalkwayTo(GameObject target)
+        { return target != null && physics.HasWalkwayTo(target.transform.position); }
         public bool TryStance(Vector3 point, out Vector3 stance)
         { Collider ground; return physics.StationaryStand(point, out stance, out ground); }
         public bool TryStance(Vector3 point, out Vector3 stance, out Collider support)

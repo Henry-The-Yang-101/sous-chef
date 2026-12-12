@@ -790,11 +790,14 @@ internal static class Program
         Check(physics.Segment(floor, basket) && physics.Segment(basket, floor),
             "the native round contact connects the two banks of the balloon seam");
         Check(physics.HasWalkway(boxes[1]), "the occupied floors have a usable crossing despite an incomplete map");
+        Check(physics.HasWalkwayTo(basket) && !physics.HasWalkwayTo(floor),
+            "a station on the other bank can justify a directed route even without a chef there");
         var originalOverlap = Physics.Overlap;
         var wall = new GameObject("closed railing").Add(new BoxCollider());
         Physics.Overlap = (low, high, r) => low.x > 15 && low.x < 16.6f ?
             new Collider[] { wall } : originalOverlap(low, high, r);
         Check(!physics.HasWalkway(boxes[1]), "adjacent floor bounds cannot establish a crossing through a railing");
+        Check(!physics.HasWalkwayTo(basket), "a workstation on a separated bank does not imply a route");
         Physics.Overlap = originalOverlap;
         Vector3 point; Collider support;
         Check(!physics.StationaryStand(new Vector3(15.8f, 0, -3.6f), out point, out support),

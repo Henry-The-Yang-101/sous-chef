@@ -134,7 +134,13 @@ namespace SousChef.Plugin.Actions
                     existing = item;
                     var entry = AssemblyEntry(item);
                     if (entry == null || AssemblyDeferred(item) || !Obtainable(entry, "move_item", probeUnknown)) continue;
-                    float cost = entry.Distance - (OnBoard(entry) ? 100000 : 0) - (ActionObservations.Held(chef) == item ? 10000 : 0);
+                    // Unknown catalogue distance compares equal to the initial
+                    // score, even after a board bonus. Use the same directed
+                    // fallback as dispensers for an existing portion.
+                    float cost = entry.Distance;
+                    if (cost == Single.MaxValue && Coordinated && probeUnknown)
+                        cost = AssemblyApproachCost(entry.Source, item, true);
+                    cost -= (OnBoard(entry) ? 100000 : 0) + (ActionObservations.Held(chef) == item ? 10000 : 0);
                     if (cost < score) { best = entry; score = cost; }
                 }
                 if (best == null && existing == null)
@@ -151,7 +157,7 @@ namespace SousChef.Plugin.Actions
                 if (best.Item.GetComponent<WorkableItem>() != null)
                 {
                     bool occupied = false;
-                    board = OnBoard(best) ? best.Holder : Board(best.Item, out occupied, best.Supply);
+                    board = OnBoard(best) ? best.Holder : Board(best.Item, out occupied, best.Supply, probeUnknown);
                     if (board == null) { blockedBoard |= occupied; assembly.Waiting = "waiting_for_chopping_board"; continue; }
                 }
                 string operation = best.Supply ? "dispense_component" : OnBoard(best) ? "prepare_component" :

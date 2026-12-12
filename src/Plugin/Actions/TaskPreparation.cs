@@ -123,7 +123,7 @@ namespace SousChef.Plugin.Actions
         { return entry.Holder != null && entry.Holder.GetComponent<ServerWorkstation>() != null; }
         // A free compatible board, or null. `occupied` reports a reachable board
         // that only its current contents keep from receiving this food.
-        private GameObject Board(GameObject item, out bool occupied, bool supplyPrefab = false)
+        private GameObject Board(GameObject item, out bool occupied, bool supplyPrefab = false, bool probeUnknown = false)
         {
             inventory.Refresh(chef); GameObject best = null; float score = Single.MaxValue; occupied = false;
             foreach (GameObject target in navigation.Targets())
@@ -132,8 +132,14 @@ namespace SousChef.Plugin.Actions
                 float cost = inventory.DistanceTo(target);
                 if (cost == Single.MaxValue)
                 {
-                    if ((bool)inventory.Catalog["complete"] || !navigation.SharesCurrentSupport(target) ||
-                        !navigation.CanApproachLocally(target)) continue;
+                    if ((bool)inventory.Catalog["complete"]) continue;
+                    // Both cooks can end up on the supply side after service.
+                    // A checked crossing permits trying the remote board when
+                    // nobody is there to receive a pass. The child still has
+                    // to establish a complete walking route.
+                    bool local = navigation.SharesCurrentSupport(target);
+                    if (local ? !navigation.CanApproachLocally(target) :
+                        !probeUnknown || !Coordinated || Area == null || Area.Divided || !navigation.HasWalkwayTo(target)) continue;
                     cost = 20000 + Vector3.Distance(chef.transform.position, target.transform.position);
                 }
                 if (!CanDeliver(item, target, supplyPrefab))

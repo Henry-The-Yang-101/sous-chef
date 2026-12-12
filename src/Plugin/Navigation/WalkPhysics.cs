@@ -105,15 +105,21 @@ namespace SousChef.Plugin.Navigation
         }
         public bool SharesCurrentSupport(Vector3 target)
         {
-            if (chef == null || chef.GroundCollider == null || Mathf.Abs(target.y - Position.y) > 1.5f) return false;
+            var support = SupportUnder(target);
+            return support != null && support == chef.GroundCollider;
+        }
+        internal bool HasWalkwayTo(Vector3 target) { return HasWalkway(SupportUnder(target)); }
+        private Collider SupportUnder(Vector3 target)
+        {
+            if (chef == null || chef.GroundCollider == null || Mathf.Abs(target.y - Position.y) > 1.5f) return null;
             Vector3 origin = new Vector3(target.x, Position.y + .15f, target.z);
             int count = Physics.RaycastNonAlloc(origin, Vector3.down, hits, .3f, groundMask, QueryTriggerInteraction.Ignore); Queries++;
-            if (count == hits.Length) return false;
+            if (count == hits.Length) return null;
             Collider nearest = null; float distance = Single.MaxValue;
             for (int i = 0; i < count; i++)
                 if (hits[i].collider != null && !Own(hits[i].collider) && hits[i].distance < distance)
                 { nearest = hits[i].collider; distance = hits[i].distance; }
-            return nearest == chef.GroundCollider && !Dangerous(nearest);
+            return nearest != null && !Dangerous(nearest) ? nearest : null;
         }
         private int nearbyCount;
         private int geometryScan, meshRevision;
