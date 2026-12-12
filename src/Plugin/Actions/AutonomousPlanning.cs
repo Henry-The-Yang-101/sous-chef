@@ -250,6 +250,17 @@ namespace SousChef.Plugin.Actions
                 {
                     var transfer = OfferExchange(orders);
                     if (transfer != null) choices.Add(transfer);
+                    // Splitting up during a pickup can strand the supplier
+                    // with exactly what a waiting cook needs. Only volunteer
+                    // the item in hand, after both cooks have stopped work.
+                    else if (Area != null && Area.Divided && current != null && current.CanMeetPartner)
+                        foreach (var order in orders)
+                        {
+                            var lead = ActiveAssembly?.Invoke(order.Id);
+                            if (lead == null || !lead.CanMeetPartner) continue;
+                            var pass = Relay(order, lead, true, ActionObservations.Held(actor));
+                            if (pass != null) choices.Add(pass);
+                        }
                     return choices;
                 }
                 GameObject window;

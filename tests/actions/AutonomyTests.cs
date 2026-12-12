@@ -370,6 +370,15 @@ internal static partial class Program
         Check(choices.Single().Support == orders[0] && choices[0].Request.Items.Single().Preparation == "raw",
             "a helper only supplies the missing unprocessed portion of an active peer ticket");
         w.Tick(.1f);
+        var ingredient = SpawnAssemblyIngredient(w, prefab);
+        w.Hold(ingredient);
+        var handoff = planner.Choices(w.Chef, orders, assigned, true, w.Tasks);
+        Check(handoff.Single().Target == ingredient && handoff[0].Support == orders[0],
+            "a blocked cook can immediately pass a held portion needed by a waiting teammate");
+        w.Hold(SpawnAssemblyIngredient(w, AssemblyRawPrefab(w, "other", 0)));
+        Check(!planner.Choices(w.Chef, orders, assigned, true, w.Tasks).Any(c => c.Support != null),
+            "carrying something else does not authorize leaving an order for a fresh fetch");
+        w.Hold(null);
         plate.GetComponent<ServerIngredientContainer>().Contents.Add(Leaf("grain"));
         Check(!planner.Choices(w.Chef, orders, assigned, false).Any(c => c.Support != null),
             "an addition on the lead chef's actual plate retires the relay without a second dispense");

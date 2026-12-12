@@ -201,7 +201,7 @@ namespace SousChef.Plugin.Actions
             return null;
         }
 
-        private KitchenChoice Relay(AssemblyOrder order, TaskActions lead, bool teammate)
+        private KitchenChoice Relay(AssemblyOrder order, TaskActions lead, bool teammate, GameObject requiredItem = null)
         {
             if (Area == null || Area.Peer == null) return null;
             // Use the lead chef's actual plate, stage contents and batch
@@ -232,6 +232,7 @@ namespace SousChef.Plugin.Actions
                         item.IngredientId != null && !TaskNative.Burnt(item.Item) && AssemblyPreparation.Produces(item.Item, need.Goal));
                     if (existing == null && !Area.OwnSide(entry.Source)) continue;
                     var source = existing ?? entry;
+                    if (requiredItem != null && source.Item != requiredItem) continue;
                     if (source.InUse || Foreign(source.Source) || Foreign(source.Item) ||
                         !source.Supply && source.Item != ActionObservations.Held(chef) &&
                         (Area.OtherSide(source.Source) || !Area.OwnSide(source.Source) &&
