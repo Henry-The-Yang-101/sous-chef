@@ -18,6 +18,7 @@ internal static partial class Program
         MovingExchange();
         RemotePlating();
         ReturnWashedPlate();
+        MovingWashStation();
         HeatAccessTransfer();
         SpoiledBatch();
         FireProgress();
@@ -562,6 +563,39 @@ internal static partial class Program
         Check(w.Tasks.Run.State == "succeeded" && ActionObservations.Occupant(surface) == food &&
             !w.Tasks.Choices(w.Chef, orders, new HashSet<string>(), false).Any(),
             "storage preserves the exact item and does not trigger a pickup loop");
+    }
+
+    private static void MovingWashStation()
+    {
+        var w = new World();
+        w.Target.Add(new ServerWashingStation());
+        var counter = w.Delivery();
+        counter.Add(new Pickup());
+        var dirty = new GameObject("dirty dishes");
+        dirty.Add(new ServerDirtyPlateStack()); dirty.Add(new ServerStack()); dirty.Add(new PhysicalAttachment());
+        counter.GetComponent<ServerAttachStation>().Item = dirty;
+        w.Tasks.ConfigureScheduling(w.Chef, new TaskRequest { Action = "wash_dishes" });
+        var flags = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
+        var inventory = (LogisticsInventory)typeof(TaskActions).GetField("inventory", flags).GetValue(w.Tasks);
+        var sink = typeof(TaskActions).GetMethod("Sink", flags);
+        var sources = typeof(TaskActions).GetMethod("DirtySources", flags);
+        var catalog = (Json.Record)w.Navigation.Available(w.Chef);
+        catalog["complete"] = false;
+        catalog["destinations"] = new List<object>();
+        inventory.BeginObservation();
+        inventory.Refresh(w.Chef, catalog);
+        GameObject Sink() => (GameObject)sink.Invoke(w.Tasks, new object[] { false });
+        List<LogisticsItem> Dirty() => (List<LogisticsItem>)sources.Invoke(w.Tasks, null);
+        Check(Sink() == null && Dirty().Count == 0, "manual wash discovery still waits for a route");
+        w.Tasks.Coordinated = true;
+        Check(Sink() == w.Target && Dirty().Single().Item == dirty,
+            "a local sink and its dirty stack can request a directed route during a partial search");
+        w.Tasks.ReservedByOther = (_, item) => item == w.Target || item == dirty;
+        Check(Sink() == null && Dirty().Count == 0, "a partner's sink and dirty stack remain reserved");
+        w.Tasks.ReservedByOther = null;
+        catalog["complete"] = true;
+        Check(Sink() == null && Dirty().Count == 0, "the washer respects a complete negative route result");
+        inventory.EndObservation();
     }
 
     private static void ReturnWashedPlate()

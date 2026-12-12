@@ -21,7 +21,13 @@ namespace SousChef.Plugin.Actions
         {
             inventory.Refresh(chef); var sources = new List<LogisticsItem>();
             foreach (LogisticsItem item in inventory.Items)
-                if (!Foreign(item.Item) && !Foreign(item.Holder) && !item.Supply && TaskNative.Dirty(item.Item) && !item.InUse && Reachable(item.Source) && LogisticsChecks.CanCollectEmpty(chef, item.Source)) sources.Add(item);
+            {
+                if (item.Supply || item.InUse || !TaskNative.Dirty(item.Item) || Foreign(item.Item) || Foreign(item.Holder)) continue;
+                // Keep the dedicated washing job consistent with assembly's
+                // plate prerequisite when moving floors interrupt discovery.
+                if (Coordinated ? Obtainable(item, "move_item", true) :
+                    Reachable(item.Source) && LogisticsChecks.CanCollectEmpty(chef, item.Source)) sources.Add(item);
+            }
             sources.Sort(delegate(LogisticsItem a, LogisticsItem b) { return a.Distance.CompareTo(b.Distance); });
             return sources;
         }
@@ -32,7 +38,8 @@ namespace SousChef.Plugin.Actions
             {
                 if (target.GetComponent<ServerWashingStation>() == null) continue;
                 if (humanOnly && Reachable(target)) return null;
-                float cost = humanOnly ? HumanDistance(target) : inventory.DistanceTo(target);
+                if (Coordinated && Foreign(target)) continue;
+                float cost = humanOnly ? HumanDistance(target) : Coordinated ? ApproachCost(target) : inventory.DistanceTo(target);
                 if (cost < distance) { chosen = target; distance = cost; }
             }
             if (humanOnly && !botSearchComplete) return null;
