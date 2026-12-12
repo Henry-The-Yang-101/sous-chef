@@ -150,6 +150,22 @@ internal static class Program
         Check(physics.Segment(Vector3.zero,new Vector3(1,.5f,0)),"native Steppable ascent remains connected");
         Check(physics.Segment(new Vector3(1,.5f,0),Vector3.zero),"native Steppable descent remains connected");
         Check(physics.Neighbours(nearLip).Any(e => e.Cell.X == 1 && e.Cell.Z == 0),"adding Steppable invalidates the old cached rejection");
+        w = new World();
+        float seamHeight = .0001335144f;
+        w.AddFloor((x,z) => x < .5f ? 0 : (float?)null);
+        w.AddFloor((x,z) => x >= .5f ? seamHeight : (float?)null);
+        physics = w.Ready();
+        var across = new Vector3(1,seamHeight,0);
+        Check(physics.Segment(Vector3.zero,across) && physics.Segment(across,Vector3.zero),
+            "level contacts separated by submillimetre floor authoring error connect both ways");
+        w.Chef.GetComponent<CapsuleCollider>().contactOffset = 0;
+        physics.Refresh(w.Chef);
+        Check(!physics.Segment(Vector3.zero,across), "flat seam tolerance depends on native capsule contact");
+        w.Chef.GetComponent<CapsuleCollider>().contactOffset = .01f;
+        seamHeight = across.y = .003f;
+        physics.Refresh(w.Chef);
+        Check(!physics.Segment(Vector3.zero,across) && !physics.Segment(across,Vector3.zero),
+            "even a shallow true ledge remains a step without Steppable");
         w = new World(); w.AddFloor((x,z) => .5f*x,new Vector3(-.5f,1,0).normalized); physics=w.Ready();
         Check(physics.Segment(Vector3.zero,new Vector3(1,.5f,0)),"continuous ramp does not require Steppable");
         w = new World(); w.Chef.GetComponent<CapsuleCollider>().radius = .4f; w.AddFloor((x,z) => 1.2f*x,new Vector3(-1.2f,1,0).normalized); physics=w.Ready();

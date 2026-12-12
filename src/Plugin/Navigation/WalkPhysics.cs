@@ -361,7 +361,7 @@ namespace SousChef.Plugin.Navigation
                 Mathf.Abs(low.collider.transform.up.y) < .99f && high.normal.y < .99f && low.normal.y < .99f &&
                 Vector3.Dot(high.normal, low.normal) > .95f && SlopeInterior(high.point, low.collider, radius);
         }
-        private static bool ContinuousSupport(RaycastHit from, RaycastHit to)
+        private bool ContinuousSupport(RaycastHit from, RaycastHit to)
         {
             Vector3 delta = to.point - from.point; delta.y = 0;
             float rise = to.point.y - from.point.y;
@@ -371,11 +371,15 @@ namespace SousChef.Plugin.Navigation
             // need a step component. A discontinuity between flat treads does.
             // Native sphere casts at rounded slope/tread joins have millimetre
             // error between the reconstructed foot and returned tangent normal.
-            // Keep flat/flat ledges and near-flat mesh seams on the strict bound;
-            // every accepted slope connector still undergoes the full body sweep.
+            // Separately authored coplanar floors can differ by a fraction
+            // of a millimetre. Only for two level contacts, allow up to a
+            // tenth of the capsule's contact offset (at most 1 mm). Ground
+            // continuity, body clearance and the full sweep are still required.
             bool ramp = from.collider is BoxCollider && Mathf.Abs(from.collider.transform.up.y) < .99f ||
                 to.collider is BoxCollider && Mathf.Abs(to.collider.transform.up.y) < .99f;
             float tolerance = ramp ? .005f : from.normal.y < .99f || to.normal.y < .99f ? .0025f : .0001f;
+            if (!ramp && from.normal.y >= .99999f && to.normal.y >= .99999f)
+                tolerance = Mathf.Max(tolerance, .1f * bodyContactOffset);
             return rise >= Mathf.Min(0, Mathf.Min(a, b)) - tolerance && rise <= Mathf.Max(0, Mathf.Max(a, b)) + tolerance;
         }
         private bool Ground(Vector3 point, out RaycastHit best, out float lift, float dropDistance = -1)
