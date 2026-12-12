@@ -20,6 +20,11 @@ namespace SousChef.Plugin.Actions
         internal bool Covers(string ticket) { return claimed.Contains(ticket); }
         internal object Describe() { return evidence.ToArray(); }
 
+        internal void Clear()
+        {
+            busy.Clear(); committed.Clear(); claimed.Clear(); evidence.Clear(); allocation.Clear();
+        }
+
         internal void Observe(IEnumerable<PlayerControls> partners, List<AssemblyOrder> tickets, HashSet<string> assigned = null)
         {
             busy.Clear(); committed.Clear(); claimed.Clear(); evidence.Clear();

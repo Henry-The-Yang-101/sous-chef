@@ -117,6 +117,10 @@ def audit(args):
         events = {}
         overlap = paused = credited = False
         reused = ignited = cleared = False
+        finished_round = False
+        round_id = client.status()['roundId']
+        if not round_id:
+            raise AssertionError('Missing round after simulator reset')
         successful = set()
         last_checked = 0
         baseline = server_score(snapshot(port - 1, ready['sessionId'], args.output / 'start.json'))
@@ -132,9 +136,15 @@ def audit(args):
         with stop_on_error(client), (args.output / 'trace.ndjson').open('w') as trace:
             while time.monotonic() - started < args.timeout:
                 control = client.status()
-                if not control['roundId']:
-                    break
                 team = control['autonomy']
+                if not control['roundId']:
+                    finished_round = True
+                    write(args.output / 'end-of-round.json', team)
+                    if any(a['claimed'] or a['job'] or a['reservations'] for a in team['agents']):
+                        raise AssertionError('An autonomous seat retained control, a job or a reservation after the round')
+                    break
+                if control['roundId'] != round_id:
+                    raise AssertionError('Round changed during the audit')
                 new_events = [e for e in team['events'] if e['sequence'] not in events]
                 sample = dict(team, elapsedSeconds=time.monotonic()-started, events=new_events)
                 trace.write(json.dumps(sample, separators=(',', ':')) + '\n')
@@ -184,7 +194,7 @@ def audit(args):
                             sim.command(runtime, f"task-fixture handoff {human} {fixture['itemInstanceId']}")
                             handoff = json.loads((runtime / 'task-fixture.json').read_text())
                             write(args.output / 'handoff.json', handoff)
-                    if (score['TotalSuccessfulDeliveries'] >= args.deliveries and len(successful) == len(team['agents'])
+                    if (not args.full_round and score['TotalSuccessfulDeliveries'] >= args.deliveries and len(successful) == len(team['agents'])
                             and (not args.partner_handoff or reused) and (not args.fire or cleared)):
                         break
                 time.sleep(.25)
@@ -194,11 +204,12 @@ def audit(args):
         stopped = state['stopped'] and all(not a['claimed'] and a['job'] is None for a in state['agents'])
         served = observations[-1]['TotalSuccessfulDeliveries'] if observations else 0
         passed = (served >= args.deliveries and overlap and stopped and (paused or not args.pause)
+                  and (finished_round or not args.full_round)
                   and (not fixture or credited) and (not args.partner_handoff or reused)
                   and (not args.fire or cleared) and len(successful) == len(state['agents']))
         report = dict(passed=passed, scene=ready['scene'], mode=state['mode'], seconds=time.monotonic()-started,
                       bridgeSha256=process['bridgeSha256'], session=ready['sessionId'], deliveries=served,
-                      overlap=overlap, successfulPlayers=sorted(successful), paused=paused, stopped=stopped,
+                      overlap=overlap, successfulPlayers=sorted(successful), paused=paused, stopped=stopped, finishedRound=finished_round,
                       partnerCredited=credited, handoffUsed=reused, fireCleared=cleared,
                       scores=observations, events=list(events.values()))
         write(args.output / 'report.json', report)
@@ -215,6 +226,8 @@ if __name__ == '__main__':
     parser.add_argument('--partner-handoff', action='store_true', help='Let P1 leave that portion on a board after one delivery')
     parser.add_argument('--fire', action='store_true', help='Ignite one cooker during work and verify the kitchen is clear')
     parser.add_argument('--pause', action='store_true')
+    parser.add_argument('--full-round', action='store_true',
+                        help='Continue beyond the delivery target and require natural release at round end')
     parser.add_argument('--timeout', type=float, default=140)
     parser.add_argument('--deliveries', type=int, default=3)
     raise SystemExit(0 if audit(parser.parse_args()) else 1)

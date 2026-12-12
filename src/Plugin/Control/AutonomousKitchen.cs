@@ -146,18 +146,23 @@ namespace SousChef.Plugin.Control
 
             internal void Tick(KitchenGate gate)
             {
-                if (gate.InRound && gate.Role == "host" && (primary.flow != gate.Flow || !primary.localRound))
+                bool local = gate.InRound && gate.Role == "host";
+                // The P2 control server answers status inside its Tick. Retire
+                // the team's jobs before that first out-of-round response,
+                // alongside each seat's normal binding and lease teardown.
+                if (local != primary.localRound || local && primary.flow != gate.Flow)
                 {
-                    stopped = false; events.Clear(); sequence = 0; elapsed = nextPlan = nextPass = 0; error = null;
-                    foreach (var cook in cooks) { cook.RetryAfter.Clear(); cook.Choice = null; cook.Planner.Reset("new_round"); cook.Planner.Area.Clear(); }
+                    if (local) { stopped = false; events.Clear(); sequence = 0; elapsed = nextPlan = nextPass = 0; error = null; }
+                    partners.Clear();
+                    foreach (var cook in cooks)
+                    {
+                        cook.RetryAfter.Clear(); cook.Choice = null;
+                        cook.Planner.Reset("round_changed"); cook.Planner.Area.Clear(); cook.Planner.DeferredOrders.Clear();
+                        cook.PassRequestedAt = -1; cook.HoldUntil = cook.PassingUntil = 0;
+                    }
                 }
                 foreach (var cook in cooks) cook.Control.Tick(gate);
-                if (stopped) return;
-                if (!primary.localRound)
-                {
-                    foreach (var cook in cooks) cook.Choice = null;
-                    return;
-                }
+                if (stopped || !local) return;
                 foreach (var cook in cooks)
                 {
                     var control = cook.Control;
