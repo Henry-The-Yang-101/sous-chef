@@ -275,7 +275,7 @@ namespace SousChef.Plugin.Navigation
         {
             incrementalSearch = fastWarm = false; ClearRemote();
             ClearReachableIndex();
-            Stop(reason); ResetGroundedMap(); teleportsCompleted = 0; lastDestination = arrivalDetails = null; identities.Clear(); nextSemanticScan = 0; available.Clear(); physics.Reset(); search = null; chef = null; lastPlan = -1; unavailable = reason;
+            Stop(reason); failedApproaches.Clear(); ResetGroundedMap(); teleportsCompleted = 0; lastDestination = arrivalDetails = null; identities.Clear(); nextSemanticScan = 0; available.Clear(); physics.Reset(); search = null; chef = null; lastPlan = -1; unavailable = reason;
         }
         public void Dispose() { ClearRemote(); }
         public void ResumeAfterPause(float seconds)
@@ -791,7 +791,7 @@ namespace SousChef.Plugin.Navigation
         {
             float now = Time.realtimeSinceStartup;
             if (facingSince < 0) facingSince = now;
-            if (now - facingSince > 1.5f) { Stop("alignment_failed"); return; }
+            if (now - facingSince > 1.5f) { RejectApproach(); Stop("alignment_failed"); return; }
             Vector3 direction = target.Object.transform.position - position; direction.y = 0;
             if (!target.MovementOnly && direction.sqrMagnitude < .001f) { Stop("invalid_facing_target"); return; }
             Vector3 drift = chef.WindReceiver == null ? Vector3.zero : chef.WindReceiver.GetVelocity();

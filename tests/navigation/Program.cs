@@ -529,6 +529,24 @@ internal static class Program
         destination=((List<object>)catalog["destinations"]).Cast<Json.Record>().First(d => (string)d["id"]==id);
         approach=(float[])destination["approachPosition"];
         Check(approach[0] < -.9f && Math.Abs(approach[2]) < .1f,"reachable retained side remains preferred while aligning");
+
+        w=new World(); w.AddFloor((x,z) => Math.Abs(x)<3 && Math.Abs(z)<3 ? 0 : (float?)null);
+        w.Chef.transform.position=new Vector3(0,0,-1); station=w.AddStation(); navigation=w.Navigate(station);
+        id=navigation.Action.Destination;
+        w.Chef.CurrentInteractionObjects.m_gridLocation=null;
+        w.Chef.CurrentInteractionObjects.m_interactable=null;
+        for (int i=0; i<35 && navigation.Action.State=="navigating"; i++)
+        { Time.realtimeSinceStartup += .06f; Time.frameCount++; navigation.Tick(w.Chef); }
+        Check(navigation.Action.Reason=="alignment_failed","native selection must still confirm an apparently valid stance");
+        Time.realtimeSinceStartup += .3f; Time.frameCount++;
+        catalog=(Json.Record)navigation.Available(w.Chef);
+        destination=((List<object>)catalog["destinations"]).Cast<Json.Record>().First(d => (string)d["id"]==id);
+        approach=(float[])destination["approachPosition"];
+        Check(approach[2] > -.5f,"retry uses a different certified approach to the same station");
+        Time.realtimeSinceStartup += 10; Time.frameCount++;
+        catalog=(Json.Record)navigation.Available(w.Chef);
+        destination=((List<object>)catalog["destinations"]).Cast<Json.Record>().First(d => (string)d["id"]==id);
+        Check(((float[])destination["approachPosition"])[2] < -.9f,"a temporarily rejected approach becomes usable again");
     }
     private static void SlowFrames()
     {

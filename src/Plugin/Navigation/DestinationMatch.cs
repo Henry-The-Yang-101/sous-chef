@@ -6,6 +6,31 @@ namespace SousChef.Plugin.Navigation
 {
     internal sealed partial class NavigationActions
     {
+        // A geometrically valid stance can select the neighbouring station in
+        // the native grid. Remember failed approaches in target-local space so
+        // both directed and catalogue searches try a different side next time.
+        private sealed class FailedApproach
+        {
+            public GameObject Target;
+            public Vector3 Local;
+            public float Until;
+        }
+        private readonly List<FailedApproach> failedApproaches = new List<FailedApproach>();
+        private void RejectApproach()
+        {
+            if (target == null || target.IsPoint || target.Object == null) return;
+            failedApproaches.RemoveAll(failure => failure.Target == null || failure.Until <= Time.realtimeSinceStartup);
+            failedApproaches.Add(new FailedApproach { Target = target.Object,
+                Local = target.Object.transform.InverseTransformPoint(target.Approach), Until = Time.realtimeSinceStartup + 8 });
+        }
+        private bool RecentlyFailed(GameObject station, Vector3 stance)
+        {
+            foreach (var failure in failedApproaches)
+                if (failure.Target == station && failure.Until > Time.realtimeSinceStartup &&
+                    Vector3.Distance(station.transform.TransformPoint(failure.Local), stance) < 2 * WalkPhysics.Spacing) return true;
+            return false;
+        }
+
         // The catalogue visits indexed cells around each station or point. A focused walk
         // feeds the same matcher cells in Dijkstra settlement order instead.
         private sealed class DestinationMatch
@@ -125,7 +150,7 @@ namespace SousChef.Plugin.Navigation
                     return;
                 }
                 Vector3 stance;
-                if (!nav.physics.CellApproach(cell, collider, out stance)) return;
+                if (!nav.physics.CellApproach(cell, collider, out stance) || nav.RecentlyFailed(destination.Object, stance)) return;
                 if (destination.Pack != null)
                 {
                     // A backpack only dispenses from its rear cone.
