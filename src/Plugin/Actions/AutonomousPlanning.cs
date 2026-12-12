@@ -182,10 +182,14 @@ namespace SousChef.Plugin.Actions
                 var covered = CoveredOrders(orders, VisibleMeals(), assigned, Partners);
                 foreach (var order in orders)
                 {
-                    if (assigned.Contains(order.Id) || covered.Contains(order.Id) || Partners != null && Partners.Covers(order.Id)) continue;
-                    var choice = QuoteOrder(order);
-                    if (choice != null) choices.Add(choice);
-                    var relay = Relay(order);
+                    if (covered.Contains(order.Id) || Partners != null && Partners.Covers(order.Id)) continue;
+                    bool taken = assigned.Contains(order.Id);
+                    if (!taken)
+                    {
+                        var choice = QuoteOrder(order);
+                        if (choice != null) choices.Add(choice);
+                    }
+                    var relay = Relay(order, taken);
                     if (relay != null) choices.Add(relay);
                 }
                 return choices;

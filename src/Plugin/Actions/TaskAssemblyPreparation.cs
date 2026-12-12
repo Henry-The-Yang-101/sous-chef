@@ -70,14 +70,15 @@ namespace SousChef.Plugin.Actions
                 assembly.Stages.Exists(stage => RecipeProof.Subset(contents, stage.Inputs));
         }
 
-        private List<AssemblyNeed> AssemblyNeeds()
+        private List<AssemblyNeed> AssemblyNeeds(bool forRelay = false)
         {
             var ready = new List<AssembledDefinitionNode>();
             if (Partners != null) Partners.Credit(assembly.Order.Id, ready);
             var seen = new HashSet<GameObject>();
             foreach (var item in assembly.Components.Concat(assembly.Equipment).Concat(
                 assembly.Bases.Where(item => item != null && item.GetComponent<PreparationContainer>() != null)))
-                if (item != null && !Foreign(item) && seen.Add(item) && !assembly.Stages.Exists(stage => stage.Vessel == item) && AssemblyResources.Ready(item))
+                if (item != null && (!forRelay || item.GetComponent<IngredientPropertiesComponent>() == null) &&
+                    !Foreign(item) && seen.Add(item) && !assembly.Stages.Exists(stage => stage.Vessel == item) && AssemblyResources.Ready(item))
                 {
                     var composition = RecipeProof.Composition(item);
                     if (assembly.Stages.Exists(stage => RecipeProof.Subset(composition, stage.Inputs))) ready.AddRange(RecipeProof.Parts(composition));

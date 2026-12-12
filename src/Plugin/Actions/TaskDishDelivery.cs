@@ -13,7 +13,8 @@ namespace SousChef.Plugin.Actions
         // frame. Allow the directed navigator to try an unclassified window.
         // Never override a completed search or native scoring and press checks.
         private bool TryServingRoute(GameObject target)
-        { return target.GetComponent<ServerPlateStation>() != null && (Reachable(target) || Coordinated && !botSearchComplete); }
+        { return target.GetComponent<ServerPlateStation>() != null && (Reachable(target) || Coordinated && !botSearchComplete &&
+            (Area == null || !Area.OtherSide(target))); }
 
         private bool DishDeliveryAvailable()
         {

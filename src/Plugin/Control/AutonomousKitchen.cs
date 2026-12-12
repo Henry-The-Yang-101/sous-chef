@@ -58,6 +58,12 @@ namespace SousChef.Plugin.Control
                 control.team = this;
                 var planner = NewTask(control, control.interactions);
                 planner.Area = new KitchenAccess { Player = control.PlayerNumber };
+                planner.ActiveAssembly = id => {
+                    foreach (var peer in cooks)
+                        if (peer.Control != control && peer.Choice != null && peer.Choice.Key == id &&
+                            peer.Control.tasks.Run.Running) return peer.Control.tasks;
+                    return null;
+                };
                 cooks.Add(new Cook { Control = control, Planner = planner });
             }
             private TaskActions NewTask(ChefControl control, InteractionActions child)

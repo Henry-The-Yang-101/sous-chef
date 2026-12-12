@@ -11,6 +11,7 @@ internal static partial class Program
         JointDispatch();
         DirectedServingRoutes();
         DividedKitchen();
+        AssignedRelay();
         LatePreparationBase();
         var w = new World();
         var plate = AssemblyPlate(w, w.Delivery());
@@ -226,7 +227,8 @@ internal static partial class Program
         first.Peer = second;
         var floor = w.Chef.GroundCollider;
         var remote = new GameObject("second support").Add(new BoxCollider());
-        first.UpdateRoutes(floor, new[] { source }, false, 1);
+        var window = UnityEngine.Object.FindObjectsOfType<ServerPlateStation>().Single().gameObject;
+        first.UpdateRoutes(floor, new[] { source, window }, false, 1);
         Check(!first.Divided, "missing peer observations do not prove a divided kitchen");
         second.UpdateRoutes(remote, new[] { w.Target }, false, 1);
         Check(first.Divided && second.Divided && !first.HasBoard && second.HasBoard, "positive access identifies disjoint stations");
@@ -253,5 +255,35 @@ internal static partial class Program
         Check(first.Divided, "stale access evidence ages out as platforms move");
         second.Clear();
         Check(!first.Divided, "losing the teammate invalidates split planning");
+    }
+
+    private static void AssignedRelay()
+    {
+        var w = new World();
+        var plate = AssemblyPlate(w, w.Delivery());
+        var source = w.Delivery();
+        var prefab = AssemblyRawPrefab(w, "grain", 0);
+        source.Add(new Pickup());
+        source.Add(new PickupItemSpawner { m_itemPrefab = prefab });
+        var request = AssemblyJob(w, new[] { plate }, new GameObject[0], Leaf("grain"), Leaf("sample"));
+        var orders = AssemblyOrders.Observe();
+        var window = UnityEngine.Object.FindObjectsOfType<ServerPlateStation>().Single().gameObject;
+        var first = new KitchenAccess { Player = 1 };
+        var second = new KitchenAccess { Player = 2, Peer = first };
+        first.Peer = second;
+        first.UpdateRoutes(w.Chef.GroundCollider, new[] { source }, true, 1);
+        second.UpdateRoutes(new GameObject("second support").Add(new BoxCollider()), new[] { window }, true, 1);
+        var assigned = new HashSet<string> { orders[0].Id };
+        var planner = new TaskActions(w.Navigation, w.Skills, _ => { }, () => { }) {
+            Coordinated = true, Area = first, ActiveAssembly = id => id == orders[0].Id ? w.Tasks : null };
+        StartAssembly(w, request);
+        var choices = planner.Choices(w.Chef, orders, assigned, false);
+        Check(choices.Single().Support == orders[0] && choices[0].Request.Items.Single().Preparation == "raw",
+            "a helper only supplies the missing unprocessed portion of an active peer ticket");
+        w.Tick(.1f);
+        plate.GetComponent<ServerIngredientContainer>().Contents.Add(Leaf("grain"));
+        Check(!planner.Choices(w.Chef, orders, assigned, false).Any(c => c.Support != null),
+            "an addition on the lead chef's actual plate retires the relay without a second dispense");
+        w.Tasks.Cancel("test");
     }
 }

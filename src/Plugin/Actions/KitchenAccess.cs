@@ -18,8 +18,9 @@ namespace SousChef.Plugin.Actions
         private float refreshAt;
         private bool complete;
         private PlayerControls actor;
+        private NavigationActions observer;
 
-        internal void Clear() { routes.Clear(); actor = null; floor = null; refreshAt = 0; complete = false; }
+        internal void Clear() { routes.Clear(); observer = null; actor = null; floor = null; refreshAt = 0; complete = false; }
         internal void Observe(PlayerControls player, NavigationActions navigation)
         {
             if (player == null || player.GroundCollider == null) { Clear(); return; }
@@ -27,7 +28,7 @@ namespace SousChef.Plugin.Actions
             if (floor != player.GroundCollider || player != actor) Clear();
             if (now < refreshAt) return;
             refreshAt = now + .5f;
-            actor = player;
+            actor = player; observer = navigation;
             var catalog = (Json.Record)navigation.Available(player);
             bool exhaustive = (bool)catalog["complete"];
             var local = new List<GameObject>();
@@ -54,6 +55,13 @@ namespace SousChef.Plugin.Actions
         }
 
         internal bool OwnSide(GameObject target) { return target != null && routes.ContainsKey(target); }
+        private bool OnSupport(GameObject target)
+        { return observer != null && target != null && observer.SharesCurrentSupport(target); }
+        internal bool OtherSide(GameObject target)
+        {
+            return Divided && !OwnSide(target) && (Peer.OwnSide(target) || !OnSupport(target) && Peer.OnSupport(target));
+        }
+        internal bool HasWindow { get { return Any(target => target.GetComponent<ServerPlateStation>() != null); } }
         internal bool HasBoard { get { return Any(target => target.GetComponent<ServerWorkstation>() != null); } }
         internal bool HasProcessor(AssemblySchedule.Stage stage)
         { return Any(target => AssemblyResources.StationFor(stage, target)); }
@@ -82,41 +90,62 @@ namespace SousChef.Plugin.Actions
     {
         internal KitchenAccess Area { get; set; }
 
-        // Divide a recipe at a real capability boundary. Send one missing
-        // portion to a board, or finish the observed portion and send it to
-        // the chef who can use it. The existing verified handoff handles
-        // counters, catches, safe ground passes and moving transports.
-        private KitchenChoice Relay(AssemblyOrder order)
+        internal Func<string, TaskActions> ActiveAssembly { get; set; }
+
+        // A split route has three possible endpoints: source, board and
+        // processor (or service window). Only send across an actual boundary.
+        // The recipe and dispenser tree determine whether chopping is needed.
+        private KitchenAccess Consumer(AssemblySchedule.Stage stage)
         {
-            if (Area == null || !Area.Divided || Area.HasBoard == Area.Peer.HasBoard) return null;
-            bool prepare = Area.HasBoard;
-            foreach (var need in AssemblyNeeds())
+            if (stage.Processing)
             {
+                bool here = Area.HasProcessor(stage), there = Area.Peer.HasProcessor(stage);
+                if (here != there) return here ? Area : Area.Peer;
+                if (!here) return null;
+            }
+            if (Area.HasWindow != Area.Peer.HasWindow) return Area.HasWindow ? Area : Area.Peer;
+            return null;
+        }
+
+        private KitchenChoice Relay(AssemblyOrder order, bool assigned)
+        {
+            if (Area == null || !Area.Divided) return null;
+            // Use the lead chef's actual plate, stage contents and batch
+            // identities. Forecasting a second empty plate duplicates work.
+            var lead = assigned ? ActiveAssembly?.Invoke(order.Id) : this;
+            if (lead == null || lead.assembly == null) return null;
+            foreach (var need in lead.AssemblyNeeds(forRelay: true))
+            {
+                var consumer = assigned ? Area.Peer : Consumer(need.Stage);
+                if (consumer == null) continue;
                 foreach (var entry in inventory.Items)
                 {
-                    if (!entry.Supply || entry.IngredientId == null || entry.Item.GetComponent<WorkableItem>() == null ||
-                        !AssemblyPreparation.Produces(entry.Item, need.Goal)) continue;
-                    var boardSide = prepare ? Area : Area.Peer;
-                    var receivingSide = boardSide.Peer;
-                    if (need.Stage.Processing && !receivingSide.HasProcessor(need.Stage)) continue;
-                    if (!receivingSide.OwnSide(entry.Source) && !boardSide.OwnSide(entry.Source)) continue;
+                    if (!entry.Supply || entry.IngredientId == null || !AssemblyPreparation.Produces(entry.Item, need.Goal)) continue;
+                    bool chop = entry.Item.GetComponent<WorkableItem>() != null;
+                    var board = !chop || consumer.HasBoard ? consumer : consumer.Peer;
+                    if (chop && !board.HasBoard) continue;
+                    bool prepare = Area == board && board != consumer;
+                    if (!prepare && (Area == board || board.OwnSide(entry.Source))) continue;
+                    // Count loose food separately from plate and processor
+                    // contents. A portion already across the gap blocks a new
+                    // fetch, while one still here should be used before stock.
                     var existing = inventory.Items.Find(item => !item.Supply && item.Item != null &&
-                        !TaskNative.Burnt(item.Item) && AssemblyPreparation.Produces(item.Item, need.Goal));
-                    // One outstanding portion per input. Re-observe the stock
-                    // after the pass before authorizing another dispenser.
-                    if (!prepare && (existing != null || boardSide.OwnSide(entry.Source))) continue;
-                    if (prepare && existing == null && !boardSide.OwnSide(entry.Source)) continue;
+                        item.IngredientId != null && !TaskNative.Burnt(item.Item) && AssemblyPreparation.Produces(item.Item, need.Goal));
+                    if (existing == null && !Area.OwnSide(entry.Source)) continue;
                     var source = existing ?? entry;
                     if (source.InUse || Foreign(source.Source) || Foreign(source.Item) ||
-                        !source.Supply && source.Item != ActionObservations.Held(chef) && !Reachable(source.Source) &&
-                        !navigation.SharesCurrentSupport(source.Source)) continue;
-                    var job = Duty("prepare_near_player", source.Source, prepare ? 2 : 3);
+                        !source.Supply && source.Item != ActionObservations.Held(chef) &&
+                        (Area.OtherSide(source.Source) || !Area.OwnSide(source.Source) &&
+                            !Reachable(source.Source) && !navigation.SharesCurrentSupport(source.Source))) continue;
+                    if (!prepare && chop && source.Item.GetComponent<WorkableItem>() == null) continue;
+                    var job = Duty("prepare_near_player", source.Source, assigned || prepare ? 2 : 3);
                     job.Support = order;
                     job.Request.Player = Area.Peer.Player;
                     job.Request.Items.Add(new PreparationRequest { Selector = entry.IngredientId,
                         Preparation = prepare ? "chopped" : "raw", Quantity = 1 });
-                    job.Offer.Reason = prepare ? "return_prepared_ingredient" : "pass_to_chopping_board";
+                    job.Offer.Reason = prepare ? "return_prepared_ingredient" : chop ? "pass_to_chopping_board" : "pass_to_processor";
                     job.Offer.Stage = entry.IngredientName;
+                    if (prepare) job.Offer.Remaining += 5;
                     job.Offer.Slack = order.Expires ? order.Ticket.Remaining - job.Offer.Remaining : Single.MaxValue;
                     return job;
                 }

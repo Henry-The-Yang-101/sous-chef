@@ -267,7 +267,8 @@ namespace SousChef.Plugin.Actions
         // same native support; this is not a route proof.
         private bool Obtainable(LogisticsItem entry, string operation, bool probeUnknown = false)
         {
-            if (Foreign(entry.Item) || Foreign(entry.Holder)) return false;
+            if (Foreign(entry.Item) || Foreign(entry.Holder) ||
+                Area != null && entry.Distance == Single.MaxValue && Area.OtherSide(entry.Source)) return false;
             string collect = LogisticsChecks.Collect(chef, entry, operation, true);
             return collect == null || collect == "source_unreachable" &&
                 (ApproachCost(entry.Source) != Single.MaxValue || probeUnknown && !(bool)inventory.Catalog["complete"]) &&
