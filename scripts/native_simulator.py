@@ -281,7 +281,7 @@ def main():
     parser.add_argument('--game', type=Path, default=DEFAULT_GAME)
     parser.add_argument('--timeout', type=float, default=90)
     sub = parser.add_subparsers(dest='operation', required=True)
-    launch = sub.add_parser('start')
+    launch = sub.add_parser('start', allow_abbrev=False)
     add_modes(launch)
     launch.add_argument('--dlc', type=int, default=-1)
     launch.add_argument('--port-base', type=int, default=24702)

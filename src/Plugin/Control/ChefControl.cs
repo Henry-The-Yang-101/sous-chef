@@ -84,7 +84,7 @@ namespace SousChef.Plugin.Control
         private string unavailable;
         private bool disposed;
         private float suspendedAt = -1;
-        private bool Autonomous { get { return kitchenEnabled || navigation.Action.State == "navigating" || interactions.Run.Running || logistics.Run.Running || tasks.Run.Running; } }
+        private bool Autonomous { get { return team != null && !team.stopped && scheme != null || kitchenEnabled || navigation.Action.State == "navigating" || interactions.Run.Running || logistics.Run.Running || tasks.Run.Running; } }
         private bool PreservingSuspension(string reason)
         {
             return Autonomous && (reason == "paused" || reason == "game_unfocused" || reason == "input_suppressed");
@@ -320,7 +320,7 @@ namespace SousChef.Plugin.Control
                     return Json.Object("type", "reply", "id", command.Id, "ok", true, "control", Describe(client), "receipt", receipt.Describe());
                 }
             }
-            if (team != null && !team.stopped && command.Operation != "status" && command.Operation != "actions" &&
+            if (team != null && command.Operation != "status" && command.Operation != "actions" &&
                 command.Operation != "stop" && command.Operation != "cancel" && command.Operation != "cancel_current")
                 error = "autonomous_mode_active";
             else if (command.Scheduled) error = EnqueueKitchen(client, command, receipt);
@@ -340,7 +340,7 @@ namespace SousChef.Plugin.Control
                 Discover(); KitchenGate gate = KitchenGate.Inspect(); unavailable = Check(gate);
                 string observationError = Check(gate, true);
                 if (observationError != null) { if (!PreservingSuspension(observationError)) navigation.Invalidate(observationError); actions = Json.Object("actions", new[] { Json.Object("name", "stop") }, "destinations", new object[0], "navigation", navigation.Describe()); }
-                else if (lease.Owner(Now) != 0 && navigation.Action.State == "idle" && !interactions.Run.Running && !logistics.Run.Running && !tasks.Run.Running)
+                else if (team == null && lease.Owner(Now) != 0 && navigation.Action.State == "idle" && !interactions.Run.Running && !logistics.Run.Running && !tasks.Run.Running)
                     actions = Json.Object("actions", new[] { Json.Object("name", "stop") }, "destinations", new object[0], "reason", "already_claimed", "navigation", navigation.Describe());
                 else actions = Catalog();
                 var observed = (Json.Record)actions;

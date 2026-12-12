@@ -12,6 +12,16 @@ namespace SousChef.Plugin.Control
         private bool makingSpace;
         private int InternalOwner { get { return Int32.MaxValue - PlayerNumber; } }
 
+        // Keep neutral bindings between jobs so a held physical button cannot
+        // leak into an idle autonomous seat. Stop and round exit restore them.
+        private bool HoldSeat()
+        {
+            if (lease.Owner(Now) == InternalOwner) return scheme != null;
+            if (!lease.Claim(InternalOwner, Now, true)) return false;
+            Restore(); Install(); navigationSequence = 0;
+            return true;
+        }
+
         // The bridge owns one round-scoped dispatcher. Only the normal P2
         // endpoint can observe or stop it. No additional network input path.
         internal sealed class AutonomousKitchen : IDisposable
@@ -30,7 +40,7 @@ namespace SousChef.Plugin.Control
             private readonly ChefControl primary;
             private readonly PartnerWork partners = new PartnerWork();
             private readonly Queue<object> events = new Queue<object>();
-            private long round, sequence;
+            private long sequence;
             internal bool stopped;
             private float nextPlan, elapsed, nextPass;
             private string error;
@@ -109,8 +119,12 @@ namespace SousChef.Plugin.Control
                     foreach (var cook in cooks) { cook.RetryAfter.Clear(); cook.Choice = null; cook.Planner.Reset("new_round"); }
                 }
                 foreach (var cook in cooks) cook.Control.Tick(gate);
-                if (stopped || !primary.localRound) return;
-                if (round != primary.roundSequence) round = primary.roundSequence;
+                if (stopped) return;
+                if (!primary.localRound)
+                {
+                    foreach (var cook in cooks) cook.Choice = null;
+                    return;
+                }
                 foreach (var cook in cooks)
                 {
                     var control = cook.Control;
@@ -136,6 +150,8 @@ namespace SousChef.Plugin.Control
                         cook.LastProgress = elapsed;
                     }
                 }
+                foreach (var cook in cooks)
+                    if (cook.Control.unavailable == null) cook.Control.HoldSeat();
                 elapsed += Time.unscaledDeltaTime;
                 if (elapsed < nextPlan) return;
                 nextPlan = elapsed + .25f;
@@ -177,11 +193,7 @@ namespace SousChef.Plugin.Control
                             if (!control.tasks.Suspend()) continue;
                             Record(cook, "yielding", "clear_teammate_route");
                         }
-                        else
-                        {
-                            if (!control.lease.Claim(control.InternalOwner, control.Now, true)) continue;
-                            control.Restore(); control.Install(); control.navigationSequence = 0;
-                        }
+                        else if (!control.HoldSeat()) continue;
                         control.makingSpace = true;
                         cook.PassingUntil = elapsed + 2;
                         nextPass = cook.PassingUntil + .5f;
@@ -274,14 +286,13 @@ namespace SousChef.Plugin.Control
                 // Positive run IDs are required by ActionRun. Reserve the high end
                 // of the range, separate from the server's sequential client IDs.
                 int owner = control.InternalOwner;
-                if (!control.lease.Claim(owner, control.Now, true)) return false;
-                control.Restore(); control.Install(); control.navigationSequence = 0;
+                if (!control.HoldSeat()) return false;
                 control.interactions = new InteractionActions(control.navigation, control.Buttons, control.FinishInteraction);
                 control.tasks = NewTask(control, control.interactions);
                 control.lastWasTask = true;
                 cook.Choice = choice;
                 string reason = control.tasks.Start(control.target, owner, new ControlCommand {
-                    Operation = "task", Id = "auto_" + round + "_" + (sequence + 1), Task = choice.Request });
+                    Operation = "task", Id = "auto_" + primary.roundSequence + "_" + (sequence + 1), Task = choice.Request });
                 if (reason != null)
                 {
                     Record(cook, "rejected", reason);

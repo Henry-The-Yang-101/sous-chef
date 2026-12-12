@@ -63,11 +63,15 @@ namespace SousChef.Plugin
                 }
                 int controlPort = Config.Bind("Control", "Port", 24703, "Loopback port for direct control of existing local Player 2.").Value;
                 if (controlPort < 1024 || controlPort > 65535 || controlPort == port || gameplayPort < 1024 || gameplayPort > 65535 || gameplayPort == port || gameplayPort == controlPort) throw new ArgumentException("Invalid control port");
-                try { pushToTalk = new PushToTalk(Config, session, LogWorkerError); }
-                catch (Exception e) { Logger.LogWarning("Push to talk unavailable: " + e); }
-                control = new ChefControl(controlPort, session, pushToTalk == null ? (int?)null : pushToTalk.Port);
                 string mode = Environment.GetEnvironmentVariable("SOUS_CHEF_MODE");
-                if (mode == "auto" || mode == "auto-assist")
+                bool automatic = mode == "auto" || mode == "auto-assist";
+                if (!automatic)
+                {
+                    try { pushToTalk = new PushToTalk(Config, session, LogWorkerError); }
+                    catch (Exception e) { Logger.LogWarning("Push to talk unavailable: " + e); }
+                }
+                control = new ChefControl(controlPort, session, pushToTalk == null ? (int?)null : pushToTalk.Port);
+                if (automatic)
                     team = new ChefControl.AutonomousKitchen(control, mode == "auto");
                 Application.runInBackground = true;
                 harnessCapture = new SceneCapture(session, ":view");
