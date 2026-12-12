@@ -20,6 +20,8 @@ namespace SousChef.Plugin.Actions
         }
         private readonly GroundPassAccess groundPass;
         private object handoffEvidence;
+        private float predictedTransit;
+        internal float PendingTransitSeconds { get { return pendingDeliveries.Count == 0 ? 0 : predictedTransit; } }
         private readonly ThrowOptions handoffThrows;
         private GameObject handoffPreviewItem;
         private float handoffPreviewUntil, handoffCheckAt;
@@ -122,10 +124,19 @@ namespace SousChef.Plugin.Actions
             candidate.Score = HandoffPreference.Score(candidate.ArrivalSeconds.Value, candidate.Separation, tile);
             PreferHandoff(candidate, ref best);
         }
-        private float CounterArrival(GameObject target, int player)
+        internal float CounterArrival(GameObject target, int player)
         {
+            if (!Counter(target)) return Single.MaxValue;
+            // Prep assignments are shorter than a platform cycle. Share the
+            // team's observations across jobs and keep the per-request track
+            // for ordinary requests to a human player.
+            if (Coordinated && Area?.Peer?.Player == player)
+            {
+                float delay = Area.TimeToPeer(target);
+                return delay > 0 ? delay : Single.MaxValue;
+            }
             CounterMotion track;
-            return Counter(target) && counterMotion.TryGetValue(player + ":" + target.GetInstanceID(), out track)
+            return counterMotion.TryGetValue(player + ":" + target.GetInstanceID(), out track)
                 ? track.ArrivalSeconds(Time.realtimeSinceStartup) : Single.MaxValue;
         }
         private bool ConveyorReachesHuman(GameObject start, GameObject item)
@@ -211,6 +222,8 @@ namespace SousChef.Plugin.Actions
                     if (!HumanCanCollect(item, player, true, choice.Ground ? Single.MaxValue : 5)) return false;
                     ((Json.Record)handoffEvidence)["reconciledOutcome"] = child.Run.Reason; return true;
                 };
+                bool shipping = Coordinated && choice.Transport && choice.ArrivalSeconds.HasValue;
+                if (shipping) delivery.BeforePress = () => !lost() && CounterArrival(choice.Target, player) < Single.MaxValue;
                 if (defer != null)
                 {
                     // Two chefs can block a counter stance. On a raft the chef
@@ -219,13 +232,17 @@ namespace SousChef.Plugin.Actions
                     // of progress relative to the counter, even as it drifts.
                     float closest = Single.MaxValue, replanAt = Time.realtimeSinceStartup + 6;
                     delivery.AbandonBeforePress = delegate {
-                        if (child.RouteUnavailable) return true;
+                        if (child.RouteUnavailable || shipping && !delivery.BeforePress()) return true;
                         if (choice.Target == null || choice.Throw || child.Run.Phase != "navigating") return false;
                         float distance = Vector3.Distance(chef.transform.position, choice.Target.transform.position);
                         if (distance + .15f < closest) { closest = distance; replanAt = Time.realtimeSinceStartup + 6; }
                         return Time.realtimeSinceStartup >= replanAt;
                     };
                 }
+                // A catch can happen before the sender's flight verifier runs.
+                // The sender's hand protects the portion until release. Retire
+                // the older pickup claim so the receiving hand owns it at once.
+                if (Coordinated) ownedFood.Remove(item);
                 delivery.ReplanOnBlock = true; delivery.ReplanAfterPress = lossTolerant; yield return delivery;
                 if (!delivery.Succeeded)
                 {
@@ -236,6 +253,7 @@ namespace SousChef.Plugin.Actions
                 }
                 if (choice.Transport)
                 {
+                    predictedTransit = choice.ArrivalSeconds ?? 0;
                     if (dispatch != null) dispatch(item, player);
                     else yield return Until("waiting_for_transport_delivery", delegate { return HumanCanCollect(item, player); });
                 }

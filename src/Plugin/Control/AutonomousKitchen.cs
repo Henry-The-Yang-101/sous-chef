@@ -263,7 +263,7 @@ namespace SousChef.Plugin.Control
                 var orders = AssemblyOrders.Observe();
                 if (cooks.Count > 1)
                     foreach (var cook in cooks)
-                        cook.Planner.Area.Observe(cook.Control.unavailable == null ? cook.Control.target : null, cook.Control.navigation);
+                        cook.Planner.Area.Observe(cook.Control.unavailable == null ? cook.Control.target : null, cook.Control.navigation, elapsed);
                 var taken = new HashSet<string>();
                 foreach (var cook in cooks)
                     if (cook.Choice != null && cook.Control.tasks.Run.Running) taken.Add(cook.Choice.Key);
@@ -298,7 +298,8 @@ namespace SousChef.Plugin.Control
                         Yield(cook, "partner_covering_ticket");
                         continue;
                     }
-                    else if (elapsed - cook.LastProgress > 9 && (elapsed - cook.LastMovement > 3 || elapsed - cook.LastProgress > 22) &&
+                    else if (elapsed - cook.LastProgress > Math.Max(9, task.PendingTransitSeconds + 2) &&
+                        (elapsed - cook.LastMovement > 3 || elapsed - cook.LastProgress > 22) &&
                         task.CanReassign && (!task.ProtectingBatch() || elapsed - cook.LastProgress > 30))
                     {
                         Yield(cook, "no_verified_progress");

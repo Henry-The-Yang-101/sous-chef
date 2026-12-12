@@ -729,13 +729,18 @@ internal static partial class Program
     {
         // A pressed pass that the primitive could not verify: it reached the
         // human anyway, stayed in P2's hands, or was lost (e.g. into a river).
-        foreach(string outcome in new[] {"delivered","held","lost"})
+        foreach(string outcome in new[] {"delivered","held","lost","caught"})
         {
             var w=new World();var destination=w.Delivery();destination.Add(new Pickup());
             var human=new GameObject("human");human.Add(new PlayerIDProvider {Id=0});human.transform.position=new Vector3(3,0,-1);
             human.Add(new PlayerControls {GroundCollider=w.Chef.GroundCollider});human.Add(new CapsuleCollider());human.Add(new GroundCast());
             human.Add(new ServerPlayerAttachmentCarrier());human.Add(new ClientPlayerAttachmentCarrier());
             w.Target.Add(new PickupItemSpawner {m_itemPrefab=w.Ingredient("tomato")});
+            if(outcome=="caught")
+            {
+                w.Tasks.Coordinated=true;
+                w.Tasks.ReservedByOther=(_,_)=>false;
+            }
             var request=new TaskRequest {Action="prepare_near_player"};request.Items.Add(new PreparationRequest {Selector="tomato",Preparation="raw",Quantity=1});
             Check(w.Tasks.Start(w.Chef,1,new ControlCommand {Id="reconcile",Operation="task",Task=request})==null,"handoff reconciliation task accepted");
             int injected=0,pickups=0;bool offeredAgain=false;
@@ -745,6 +750,14 @@ internal static partial class Program
                 offeredAgain=outcome=="held" && injected==1 && (w.Tasks.Run.Phase=="approaching" || w.Tasks.Run.Phase=="giving_to_player");
                 if(w.Skills.Run.Running && w.Skills.Run.Operation=="place_at")
                 {
+                    if(outcome=="caught")
+                    {
+                        var cargo=w.Carrier.Item;
+                        Check(w.Tasks.Reserves(cargo),"the sender protects a pass still in hand");
+                        w.Hold(null);
+                        human.GetComponent<ServerPlayerAttachmentCarrier>().Item=cargo;
+                        Check(!w.Tasks.Reserves(cargo),"a native catch transfers ownership before the sender verifies the result");
+                    }
                     if(outcome=="delivered") w.Navigation.Resolve(w.Skills.Run.Target).GetComponent<ServerAttachStation>().Item=w.Carrier.Item;
                     if(outcome!="held") w.Hold(null);
                     typeof(InteractionActions).GetField("pressed",System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic).SetValue(w.Skills,true);
@@ -754,7 +767,7 @@ internal static partial class Program
                 if(w.Skills.Run.Running && w.Skills.Run.Operation=="pick_up" && w.Skills.Run.Phase=="pressing" && w.Inputs.Last()==1 && w.Carrier.Item==null)
                 {w.Hold(w.Ingredient("tomato"));pickups++;}
             }
-            if(outcome=="delivered") Check(injected==1 && w.Tasks.Run.State=="succeeded","a failed primitive reconciles an exact item actually obtainable by the human");
+            if(outcome=="delivered" || outcome=="caught") Check(injected==1 && w.Tasks.Run.State=="succeeded","a failed primitive reconciles an exact item actually obtainable by the human");
             else if(outcome=="held") Check(offeredAgain && w.Tasks.Run.Running && pickups==1 && w.Carrier.Item!=null,
                 "an unverified pass is never counted as delivered: cargo still in hand is offered again");
             else Check(injected==2 && w.Tasks.Run.Running && pickups==2,"an unverified pass is never counted as delivered: lost cargo is prepared again; injected="+injected+" pickups="+pickups+" "+Json.Encode(w.Tasks.Describe()));

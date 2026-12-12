@@ -128,7 +128,11 @@ namespace SousChef.Plugin.Actions
             humanDistances.Clear(); humanSearchComplete = false; var human = Human(player); if (human == null) return;
             NavigationActions observer;
             if (!observers.TryGetValue(player, out observer))
-            { observer = new NavigationActions(delegate(Vector3 d, int ms) { }, delegate { }); observers.Add(player, observer); }
+            {
+                observer = new NavigationActions(delegate(Vector3 d, int ms) { }, delegate { }) {
+                    CoordinatedWalking = Coordinated && Area?.Peer?.Player == player };
+                observers.Add(player, observer);
+            }
             var catalog = (Json.Record)observer.Available(human);
             humanSearchComplete = (bool)catalog["complete"];
             foreach (Json.Record identity in (List<object>)catalog["destinations"])

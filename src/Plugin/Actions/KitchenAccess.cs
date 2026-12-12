@@ -38,10 +38,9 @@ namespace SousChef.Plugin.Actions
             ClearRoles(); routes.Clear(); current.Clear(); visits.Clear(); observer = null; actor = null; floor = null; refreshAt = 0;
             confirmed = complete = false;
         }
-        internal void Observe(PlayerControls player, NavigationActions navigation)
+        internal void Observe(PlayerControls player, NavigationActions navigation, float now)
         {
             if (player == null || player.GroundCollider == null) { Clear(); return; }
-            float now = Time.realtimeSinceStartup;
             if (floor != player.GroundCollider || player != actor) Clear();
             if (now < refreshAt) return;
             refreshAt = now + .5f;

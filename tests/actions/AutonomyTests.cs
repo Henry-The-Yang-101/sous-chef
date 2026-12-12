@@ -493,6 +493,11 @@ internal static partial class Program
         area.UpdateRoutes(here, new[] { w.Target, carrier }, true, 5);
         area.Peer.UpdateRoutes(there, new[] { other }, true, 5);
         Check(area.TimeToPeer(carrier) == 2, "a complete observed round trip predicts the next reachable stop");
+        w.Tasks.Area = area;
+        Check(w.Tasks.CounterArrival(carrier, 2) == float.MaxValue, "a manual task does not use a team's route");
+        w.Tasks.Coordinated = true;
+        Check(w.Tasks.CounterArrival(carrier, 2) == 2 && w.Tasks.CounterArrival(carrier, 3) == float.MaxValue,
+            "a fresh ingredient job can use prior travel only for the observed receiver");
         area.UpdateRoutes(here, new[] { w.Target }, false, 5.5f);
         Check(area.TimeToPeer(carrier) == 1.5f, "a partial search during pickup keeps the same docked counter");
         carrier.transform.position = new Vector3(0, 0, 1);
