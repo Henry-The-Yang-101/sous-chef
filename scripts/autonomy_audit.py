@@ -41,6 +41,7 @@ def validate(team):
             raise AssertionError(details['observationError'])
         assembly = details.get('assembly') or {}
         own = {agent['heldId'], agent['targetId'], assembly.get('baseInstanceId')}
+        own.update(agent['reservations'])
         own.update(stage['vesselInstanceId'] for stage in assembly.get('stages', []))
         own.discard(None)
         if own & resources:

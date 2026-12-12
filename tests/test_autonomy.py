@@ -41,7 +41,7 @@ class ModeTests(unittest.TestCase):
 class AutonomyAuditTests(unittest.TestCase):
     @staticmethod
     def actor(player, job, vessel=None):
-        return dict(player=player, job=job, heldId=None, targetId=None,
+        return dict(player=player, job=job, heldId=None, targetId=None, reservations=[],
                     action={'details': {'assembly': {'baseInstanceId': vessel, 'stages': [
                         {'vesselInstanceId': vessel}]}}})
 
@@ -49,7 +49,8 @@ class AutonomyAuditTests(unittest.TestCase):
         first, second = self.actor(1, 'ticket1', 42), self.actor(2, 'ticket2', 44)
         state = dict(mode='auto', agents=[first, second], error=None, stopped=False)
         validate(state)
-        for field, value in [('heldId', 42), ('targetId', 42), ('job', 'ticket1')]:
+        first['reservations'] = [42, 55]
+        for field, value in [('heldId', 42), ('targetId', 42), ('job', 'ticket1'), ('reservations', [55])]:
             with self.subTest(field=field), self.assertRaisesRegex(AssertionError, 'Duplicate'):
                 validate({**state, 'agents': [first, {**second, field: value}]})
         with self.assertRaisesRegex(AssertionError, 'Duplicate'):

@@ -469,9 +469,13 @@ internal static partial class Program
             w.Tasks.ConfigureExchange(choice.Exchange);
             Check(w.Tasks.Start(w.Chef, 1, command) == null && w.Tasks.Reserves(plate) && w.Tasks.Reserves(surface),
                 "the transfer reserves its exact cargo and counter");
+            var claims = w.Tasks.ReservationIds();
+            Check(claims.Contains(plate.GetInstanceID()) && claims.Contains(surface.GetInstanceID()),
+                "the audit includes the destination even before the pickup starts");
             var other = w.Ingredient("other");
             if (occupied) surface.GetComponent<ServerAttachStation>().Item = other;
             DriveAssembly(w);
+            Check(w.Tasks.ReservationIds().Count == 0, "terminal tasks release all transport reservations");
             if (occupied) Check(w.Tasks.Run.State == "blocked" && ActionObservations.Occupant(surface) == other,
                 "a late occupant cancels the handoff before an incorrect press");
             else Check(w.Tasks.Run.State == "succeeded" && ActionObservations.Occupant(surface) == plate && w.Carrier.Item == null,

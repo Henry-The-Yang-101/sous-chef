@@ -69,6 +69,30 @@ namespace SousChef.Plugin.Actions
                 item == ActionObservations.Held(chef) || Owns(item);
         }
 
+        // Report the same ownership predicates used at the input edge.
+        // Include resources that aren't the immediate walking target, such
+        // as the far end of a handoff, a cooling vessel or a board successor.
+        internal List<int> ReservationIds()
+        {
+            var ids = new List<int>();
+            if (!Run.Running) return ids;
+            var items = new HashSet<GameObject>(ownedFood) { IntendedTarget, ActionObservations.Held(chef) };
+            if (IntendedTarget != null) items.Add(ActionObservations.Occupant(IntendedTarget));
+            items.UnionWith(ownedSinks);
+            foreach (var board in ownedBoards)
+                if (board != null) { items.Add(board); items.Add(ActionObservations.Occupant(board)); }
+            if (exchange != null) { items.Add(exchange.Item); items.Add(exchange.Counter); }
+            if (assembly != null)
+            {
+                items.Add(assembly.Base);
+                foreach (var stage in assembly.Stages) items.Add(stage.Vessel);
+            }
+            if (preparation != null)
+                foreach (var batch in preparation.Cooking) { items.Add(batch.Container); items.Add(batch.Station); }
+            foreach (var item in items) if (Reserves(item)) ids.Add(item.GetInstanceID());
+            return ids;
+        }
+
         internal bool ProtectingBatch(bool strandedOnly = false)
         {
             if (assembly == null) return false;

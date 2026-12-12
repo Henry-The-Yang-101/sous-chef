@@ -132,6 +132,7 @@ namespace SousChef.Plugin.Control
                     var destination = control.tasks.IntendedTarget;
                     agents.Add(Json.Object("player", control.PlayerNumber, "reason", control.unavailable,
                         "claimed", control.lease.Owner(control.Now) != 0, "suspended", control.suspendedAt >= 0,
+                        "reservations", control.tasks.ReservationIds(),
                         "deferred", cook.Choice == null && !stopped ? cook.Planner.DeferredOrders.ToArray() : null,
                         "access", cook.Planner.Area.Describe(), "position", target == null ? null : Values.Vector(target.transform.position),
                         "held", item == null ? null : item.name, "heldId", item == null ? null : (object)item.GetInstanceID(),
