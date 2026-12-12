@@ -40,6 +40,17 @@ namespace SousChef.Plugin.Actions
         {
             if (!assembly.Automatic) return;
             ObservePlateStacks();
+            // A ruined batch can no longer advance this ticket. Release it
+            // when choosing the next step, after any active input is settled.
+            // The chef's hand still reserves it until it is put down.
+            if (Coordinated)
+                foreach (var stage in assembly.Stages)
+                    if (stage.Processing && stage.Vessel != null && TaskNative.Burnt(stage.Vessel))
+                    {
+                        ownedFood.Remove(stage.Vessel);
+                        assembly.Record("release_ruined_batch", stage, stage.Vessel);
+                        stage.Vessel = null;
+                    }
             // Keep acquired identities and stage ownership. Newly observed stock
             // (including conveyor arrivals) becomes eligible without restarting.
             foreach (var entry in inventory.Items)

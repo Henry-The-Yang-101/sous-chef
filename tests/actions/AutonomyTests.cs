@@ -17,6 +17,7 @@ internal static partial class Program
         MovingExchange();
         RemotePlating();
         HeatAccessTransfer();
+        SpoiledBatch();
         TimedShipment();
         RefilledPan();
         IdleCargo();
@@ -377,6 +378,32 @@ internal static partial class Program
         Check(w.Tasks.ProtectingBatch(true), "a finished batch becomes transferable after its processor moves out of reach");
         area.UpdateRoutes(w.Chef.GroundCollider, new[] { burner }, true, 3);
         Check(!w.Tasks.ProtectingBatch(true), "a recovered route keeps the original cook");
+        w.Tasks.Cancel("test");
+    }
+
+    private static void SpoiledBatch()
+    {
+        var w = new World();
+        var request = CookingBatch(w, out var station, out var pan, out var handler);
+        request.Assembly.Bases.Clear(); request.Assembly.Equipment.Clear();
+        w.Delivery().Add(new ServerRubbishBin());
+        w.Tasks.Coordinated = true;
+        handler.m_ServerData.m_cookingState = ProcessingState.Progressing;
+        StartAssembly(w, request);
+        w.Tick();
+        Check(w.Tasks.Reserves(pan), "a batch in progress belongs to the active assembly");
+        var cleaner = new TaskActions(w.Navigation, w.Skills, _ => { }, () => { }) {
+            Coordinated = true, ReservedByOther = (_, target) => w.Tasks.Reserves(target) };
+        var orders = AssemblyOrders.Observe();
+        bool CleanupOffered() => cleaner.Choices(w.Chef, orders, new HashSet<string> { orders[0].Id }, false)
+            .Any(job => job.Request.Action == "toss_burnt_food");
+        handler.m_ServerData.m_cookingState = ProcessingState.Ruined;
+        Check(!CleanupOffered(), "a newly ruined vessel still claimed by the other chef cannot be dispatched for disposal");
+        for (int i=0; i<8 && w.Tasks.Reserves(pan); i++) w.Tick(.1f);
+        Check(w.Tasks.Run.Running && !w.Tasks.Reserves(pan) && CleanupOffered(),
+            "replanning releases just the spoiled batch so the other chef can clean it up");
+        cleaner.ReservedByOther = (_, target) => target == station;
+        Check(!CleanupOffered(), "disposal cannot take a vessel from the other chef's reserved station");
         w.Tasks.Cancel("test");
     }
 

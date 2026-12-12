@@ -12,7 +12,9 @@ namespace SousChef.Plugin.Actions
             inventory.Refresh(chef); LogisticsItem best = null; float distance = Single.MaxValue;
             foreach (LogisticsItem item in inventory.Items)
             {
-                if (item.Supply || item.InUse || !TaskNative.Burnt(item.Item) || (item.Empty && item.Item.GetComponent<ServerIngredientContainer>() != null) ||
+                if (item.Supply || item.InUse || !TaskNative.Burnt(item.Item) ||
+                    Coordinated && (Foreign(item.Item) || Foreign(item.Source)) ||
+                    (item.Empty && item.Item.GetComponent<ServerIngredientContainer>() != null) ||
                     LogisticsChecks.Collect(chef, item, "move_item", true) != null) continue;
                 if (item.Distance < distance) { distance = item.Distance; best = item; }
             }
@@ -22,7 +24,7 @@ namespace SousChef.Plugin.Actions
         {
             inventory.Refresh(chef); GameObject best = null; float distance = Single.MaxValue;
             foreach (GameObject target in navigation.Targets())
-                if (target.GetComponent<ServerRubbishBin>() != null && inventory.DistanceTo(target) < distance)
+                if (target.GetComponent<ServerRubbishBin>() != null && (!Coordinated || !Foreign(target)) && inventory.DistanceTo(target) < distance)
                 { best = target; distance = inventory.DistanceTo(target); }
             return best;
         }
