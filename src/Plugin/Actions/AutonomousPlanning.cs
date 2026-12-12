@@ -230,6 +230,10 @@ namespace SousChef.Plugin.Actions
         {
             DeferredOrders.Clear();
             var choices = new List<KitchenChoice>();
+            // Directed routes may be tried before a moving map is complete.
+            // A chef still in the air cannot start one, even when a finished
+            // plate is visible. Existing jobs retain their transport handling.
+            if (actor == null || actor.GroundCollider == null) return choices;
             chef = actor;
             inventory.BeginObservation();
             try

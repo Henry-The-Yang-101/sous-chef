@@ -42,6 +42,13 @@ internal static partial class Program
             "an identical second ticket creates independent demand with a recipe-derived first step");
         Check(!w.Tasks.Run.Running && w.Inputs.Count == 0 && !w.Tasks.Owns(plate),
             "forecasting does not acquire input or retain tentative resources");
+        var floor = w.Chef.GroundCollider;
+        w.Chef.GroundCollider = null;
+        Check(w.Tasks.Choices(w.Chef, orders, assigned, false).Count == 0,
+            "an ungrounded chef cannot keep winning work while a teammate can act");
+        w.Chef.GroundCollider = floor;
+        Check(w.Tasks.Choices(w.Chef, orders, assigned, false).Any(job => job.Request.Assembly != null),
+            "a fresh landing immediately restores eligibility");
         w.Tasks.ReservedByOther = (_, target) => target == supply;
         Check(!w.Tasks.Choices(w.Chef, orders, assigned, false).Any(job => job.Request.Assembly != null),
             "a peer en route to the only dispenser blocks another concurrent pickup");
@@ -205,6 +212,9 @@ internal static partial class Program
         catalog["complete"] = true;
         Check(select.Invoke(w.Tasks, result) == null, "a complete map proving the window unreachable still wins");
         inventory.EndObservation();
+        w.Chef.GroundCollider = null;
+        Check(w.Tasks.Choices(w.Chef, AssemblyOrders.Observe(), new HashSet<string>(), false).Count == 0,
+            "a chef still airborne after transport cannot claim an unverified directed serving route");
     }
 
     private static void LatePreparationBase()
@@ -256,6 +266,11 @@ internal static partial class Program
         first.UpdateRoutes(floor, new[] { source, window }, false, 1.5f);
         second.UpdateRoutes(remote, new[] { w.Target }, false, 1.5f);
         Check(first.Divided && second.Divided && !first.HasBoard && second.HasBoard, "positive access identifies disjoint stations");
+        var stove = new GameObject("stove");
+        stove.Add(new ServerCookingStation());
+        second.UpdateRoutes(remote, new[] { w.Target, stove }, false, 1.55f);
+        Check(first.Divided && second.Divided,
+            "the roles remain split when the same cook has both the worktop and the stove and the other has all supplies");
         w.Tasks.Coordinated = true;
         w.Tasks.Area = first;
         var orders = AssemblyOrders.Observe();

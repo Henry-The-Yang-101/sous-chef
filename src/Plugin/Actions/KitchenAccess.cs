@@ -145,8 +145,10 @@ namespace SousChef.Plugin.Actions
                 if (complete && Peer.complete && HasWindow != Peer.HasWindow) return true;
                 // Opposite sides can share dispensers along the dividing
                 // counter while only one can cook and the other can chop.
-                if (HasBoard != Peer.HasBoard && HasEquipment != Peer.HasEquipment)
-                    return HasBoard != HasEquipment;
+                if (HasBoard != Peer.HasBoard && HasEquipment != Peer.HasEquipment && HasBoard != HasEquipment)
+                    return true;
+                // Boards and cookers may instead be together, with every
+                // dispenser on the opposite side. Still compare actual access.
                 return !prep.Overlaps(Peer.prep);
             }
         }
