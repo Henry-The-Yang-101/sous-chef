@@ -1280,6 +1280,23 @@ internal static class Program
 
     private static void MovingGridAccess()
     {
+        var approach = new World();
+        approach.AddFloor((x,z) => Math.Abs(x)<3 && Math.Abs(z)<3 ? 0 : (float?)null);
+        approach.Chef.transform.position = new Vector3(0,0,-1.16f);
+        var navigation = approach.Navigate(approach.AddStation());
+        navigation.CoordinatedWalking = true;
+        approach.Chef.CurrentInteractionObjects.m_gridLocation = null;
+        approach.Chef.CurrentInteractionObjects.m_interactable = null;
+        int corrections = 0;
+        for (int i=0; i<48 && navigation.Action.State=="navigating"; i++)
+        {
+            Time.realtimeSinceStartup += .06f; Time.frameCount++;
+            navigation.Tick(approach.Chef);
+            if (approach.LastInput.z > .5f) corrections++;
+        }
+        Check(corrections > 0 && corrections <= 2, "bounded checked steps refine an unselected edge of a station");
+        Check(navigation.Action.Reason == "alignment_failed", "a missed correction still requires the native station selection");
+
         var w = new World();
         w.Chef.transform.position = new Vector3(0,0,1.6f);
         w.AddFloor((x,z) => z > 1.15f ? 0 : (float?)null);

@@ -25,7 +25,11 @@ namespace SousChef.Plugin.Navigation
             public Destination CopyForWalk() { return (Destination)MemberwiseClone(); }
         }
         private readonly WalkPhysics physics = new WalkPhysics();
-        internal bool CoordinatedWalking { set { physics.AllowContactExit = physics.AllowDockAccess = value; } }
+        internal bool CoordinatedWalking
+        {
+            get { return physics.AllowDockAccess; }
+            set { physics.AllowContactExit = physics.AllowDockAccess = value; }
+        }
         public readonly ChefActionState Action = new ChefActionState();
         private readonly Dictionary<string, Destination> available = new Dictionary<string, Destination>();
         private readonly Dictionary<int, Destination> identities = new Dictionary<int, Destination>();
@@ -48,6 +52,7 @@ namespace SousChef.Plugin.Navigation
         private object lastDestination;
         private object arrivalDetails;
         private readonly ArrivalCheck arrival = new ArrivalCheck();
+        private int stanceCorrections;
         private int nextId, waypoint, warmTicks;
         private PlayerControls chef;
         private float lastPlan = -1, started, facingSince = -1;
@@ -413,6 +418,7 @@ namespace SousChef.Plugin.Navigation
             if (!Action.Start(owner, destination, true)) return "action_in_progress";
             recoveryTarget = null;
             lastDestination = Identity(chosen); started = Time.realtimeSinceStartup;
+            stanceCorrections = 0;
             ResetWalkingProgress(); stallReroutes = 0;
             arrivalDetails = null; arrival.Reset(); facingSince = -1; haveMotion = motionSampleValid = false;
             settlingSince = -1; teleportsCompleted = 0; executionTrace.Clear(); SetRoute(chosen); Trace("start", chosen.Approach, Vector3.zero); return null;
@@ -572,7 +578,7 @@ namespace SousChef.Plugin.Navigation
             Vector3 position = physics.Position;
             SampleMotion(position);
             if (movementReference == null && Time.realtimeSinceStartup - started > 45f) { Stop("navigation_timeout"); return; }
-            if (arrival.ShouldSettle(Vector3.Distance(position, target.Approach)) || BrakeForArrival(position, commandMilliseconds))
+            if (ShouldAlign(position, commandMilliseconds))
             { ResetPlayerYield(); Align(position, commandMilliseconds); return; }
             if (!RecoverIfStalled(position)) return;
             facingSince = -1; arrival.Reset(); arrivalDetails = null;
@@ -718,6 +724,22 @@ namespace SousChef.Plugin.Navigation
                 if (Vector3.Distance(position, route[i]) < (portalSteps.ContainsKey(i) ? 2f : 1.4f) && RouteSegment(position, i))
                 { waypoint = i; goal = route[i]; break; }
             return RouteSegment(position, waypoint);
+        }
+        private bool ShouldAlign(Vector3 position, int commandMilliseconds)
+        {
+            var delta = target.Approach - position;
+            if (!arrival.ShouldSettle(delta.magnitude)) return BrakeForArrival(position, commandMilliseconds);
+            // Near an interaction-cell boundary a valid brake can leave
+            // the chef just outside the cell. Once stationary, try another
+            // checked step toward the certified stance. Bound refinements
+            // so an unavailable action still falls back to a different side.
+            if (!CoordinatedWalking || target.IsPoint || target.MovementOnly || stanceCorrections >= 2 ||
+                facingSince < 0 || Time.realtimeSinceStartup - facingSince < .2f ||
+                chef.Motion.GetVelocityXZ().sqrMagnitude > .04f || Selected(target.Object)) return true;
+            delta.y = 0;
+            if (delta.magnitude <= ArrivalCheck.PositionTolerance * .5f) return true;
+            stanceCorrections++;
+            return false;
         }
         private bool BrakeForArrival(Vector3 position, int commandMilliseconds)
         {
