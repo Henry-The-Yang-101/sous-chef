@@ -8,7 +8,7 @@ namespace SousChef.Plugin.Actions
     // accessible to both chefs and let its new owner observe it there.
     internal sealed class KitchenExchange
     {
-        internal GameObject Item, Source, Counter;
+        internal GameObject Item, Source, Counter, PlateSource;
         internal AssemblyOrder Order;
         internal AssembledDefinitionNode Contents;
         internal AssemblySchedule.Stage Processing;
@@ -27,16 +27,32 @@ namespace SousChef.Plugin.Actions
             Register(ExchangeAction, CanExchange, StageForTeammate);
         }
 
-        private bool NeedsPeer(AssemblySchedule.Stage stage)
+        private bool NeedsPeer(AssemblySchedule.Stage stage, GameObject plateSource = null)
         {
-            if (Area == null || !Area.Divided) return false;
+            if (Area?.Peer == null) return false;
+            if (plateSource != null) return !Area.OwnSide(plateSource) && Area.Peer.OwnSide(plateSource);
+            if (!Area.Divided) return false;
             return stage == null ? !Area.HasWindow && Area.Peer.HasWindow :
                 !Area.HasProcessor(stage) && Area.Peer.HasProcessor(stage);
         }
 
+        private GameObject RemotePlate(AssemblyOrder order, GameObject food)
+        {
+            GameObject remote = null;
+            foreach (var item in inventory.Items)
+            {
+                if (item.Supply || item.InUse || item.Item == null || item.Source == null) continue;
+                var plate = LogisticsChecks.Payload(item);
+                if (!AssemblyResources.PlateFits(order, plate) || !AssemblyTransfer(food, plate, order.Goal)) continue;
+                if (Area.OwnSide(item.Source)) return null;
+                if (Area.Peer.OwnSide(item.Source)) remote = item.Source;
+            }
+            return remote;
+        }
+
         private KitchenChoice OfferExchange(List<AssemblyOrder> orders)
         {
-            if (Area == null || !Area.Divided) return null;
+            if (Area?.Peer == null) return null;
             var held = ActionObservations.Held(chef);
             KitchenChoice best = null;
             foreach (var item in inventory.Items)
@@ -51,9 +67,18 @@ namespace SousChef.Plugin.Actions
                 foreach (var order in orders)
                 {
                     AssemblySchedule.Stage stage = null;
+                    GameObject plateSource = null;
                     if (plate)
                     {
                         if (!AssemblyResources.PlateFits(order, item.Item, contents) || !RecipeProof.Equal(contents, order.Goal)) continue;
+                    }
+                    else if (AssemblyResources.Ready(item.Item, contents) && RecipeProof.Subset(contents, order.Goal))
+                    {
+                        // A cooked preparation base can be plated only where
+                        // a compatible plate actually is, even if the service
+                        // window itself has moved to the cook's side.
+                        plateSource = RemotePlate(order, item.Item);
+                        if (plateSource == null) continue;
                     }
                     else
                     {
@@ -66,17 +91,20 @@ namespace SousChef.Plugin.Actions
                     GameObject counter = null; float bestCost = float.MaxValue;
                     foreach (var target in navigation.Targets())
                     {
-                        if (!Area.Shared(target) || !Counter(target) || target.GetComponent<ServerConveyorStation>() != null ||
-                            ActionObservations.Occupant(target) != null || !CanDeliver(item.Item, target)) continue;
+                        if (!Area.Shared(target) || target.GetComponent<ServerConveyorStation>() != null ||
+                            ActionObservations.Occupant(target) != null) continue;
+                        bool board = target.GetComponent<ServerWorkstation>() != null;
+                        if (!board && !Counter(target) || !CanDeliver(item.Item, target)) continue;
                         float cost = inventory.DistanceTo(target);
+                        if (board) cost += chef.Movement.RunSpeed;
                         if (cost < bestCost) { counter = target; bestCost = cost; }
                     }
                     if (counter == null) continue;
                     var job = Duty(ExchangeAction, item.Item == held ? counter : item.Source,
-                        plate ? 1 : 2, order.Expires ? order.Ticket.Remaining : float.MaxValue);
+                        plate || plateSource != null ? 1 : 2, order.Expires ? order.Ticket.Remaining : float.MaxValue);
                     job.Exchange = new KitchenExchange { Order = order, Item = item.Item, Contents = contents,
-                        Source = item.Source, Counter = counter, Processing = stage };
-                    job.Offer.Reason = plate ? "pass_finished_dish" : "pass_loaded_base";
+                        Source = item.Source, Counter = counter, Processing = stage, PlateSource = plateSource };
+                    job.Offer.Reason = plate ? "pass_finished_dish" : plateSource != null ? "pass_for_plating" : "pass_loaded_base";
                     if (job.Offer.PreferTo(best?.Offer)) best = job;
                 }
             }
@@ -85,7 +113,8 @@ namespace SousChef.Plugin.Actions
 
         private bool CanExchange()
         {
-            return Coordinated && exchange != null && exchange.Order.Live && NeedsPeer(exchange.Processing) &&
+            return Coordinated && exchange != null && exchange.Order.Live &&
+                NeedsPeer(exchange.Processing, exchange.PlateSource) &&
                 exchange.Item != null && !Foreign(exchange.Item) && Area.Shared(exchange.Counter) &&
                 RecipeProof.Equal(RecipeProof.Composition(exchange.Item), exchange.Contents) &&
                 ActionObservations.Occupant(exchange.Counter) == null && CanDeliver(exchange.Item, exchange.Counter);

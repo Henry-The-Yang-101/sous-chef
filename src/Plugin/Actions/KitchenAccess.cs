@@ -101,6 +101,9 @@ namespace SousChef.Plugin.Actions
             {
                 if (Peer == null || !confirmed || !Peer.confirmed || floor == null || Peer.floor == null || routes.Count == 0 || Peer.routes.Count == 0 ||
                     floor == Peer.floor && !(complete && Peer.complete)) return false;
+                // Two complete searches can prove an exclusive serving route
+                // even when the two cooks can use the same prep surfaces.
+                if (complete && Peer.complete && HasWindow != Peer.HasWindow) return true;
                 // Opposite sides can share dispensers along the dividing
                 // counter while only one can cook and the other can chop.
                 if (HasBoard != Peer.HasBoard && HasEquipment != Peer.HasEquipment)

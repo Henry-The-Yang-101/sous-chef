@@ -305,7 +305,8 @@ namespace SousChef.Plugin.Control
                     if (control.unavailable != null || control.makingSpace) continue;
                     bool busy = cook.Choice != null;
                     if (busy && (cook.Choice.Request.Assembly == null || !control.tasks.CanReassign ||
-                        control.tasks.ProtectingBatch() || ActionObservations.Held(control.target) != null)) continue;
+                        control.tasks.ProtectingBatch() || ActionObservations.Held(control.target) != null &&
+                        (!control.tasks.CanMeetPartner || elapsed - cook.LastProgress < 1))) continue;
                     foreach (var choice in cook.Planner.Choices(control.target, orders, taken, busy, control.tasks))
                     {
                         float retry;

@@ -185,6 +185,15 @@ namespace SousChef.Plugin.Actions
             try
             {
                 RefreshWorld();
+                // A blocked cook holding a portion may be waiting on the
+                // other side's plate or appliance. Release only that exact
+                // portion here, never preempt a productive carrying trip.
+                if (dutiesOnly && ActionObservations.Held(actor) != null)
+                {
+                    var transfer = OfferExchange(orders);
+                    if (transfer != null) choices.Add(transfer);
+                    return choices;
+                }
                 if (FireAvailable()) choices.Add(Duty("put_out_fire", null, 0, 0));
                 var ready = ProcessingStation(true, true);
                 if (ready != null)

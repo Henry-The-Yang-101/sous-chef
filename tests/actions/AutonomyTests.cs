@@ -14,6 +14,7 @@ internal static partial class Program
         AssignedRelay();
         SharedBoard();
         ExchangeCounters();
+        RemotePlating();
         LatePreparationBase();
         var w = new World();
         var plate = AssemblyPlate(w, w.Delivery());
@@ -290,6 +291,46 @@ internal static partial class Program
         Check(!planner.Choices(w.Chef, orders, assigned, false).Any(c => c.Support != null),
             "an addition on the lead chef's actual plate retires the relay without a second dispense");
         w.Tasks.Cancel("test");
+    }
+
+    private static void RemotePlating()
+    {
+        var w = new World();
+        var counter = w.Delivery();
+        var plate = AssemblyPlate(w, counter);
+        var dough = new GameObject("base");
+        dough.Add(new PreparationContainer()); dough.Add(new PhysicalAttachment());
+        dough.Add(new Pickup()); dough.Add(new IngredientTransfer());
+        dough.Add(new ServerIngredientContainer()).Contents.Add(Leaf("tomato"));
+        var cooking = new CookingStepData { m_uID = 71 };
+        dough.Add(new CookingHandler { m_cookingType = cooking });
+        dough.Add(new CookableContainer());
+        dough.Add(new ServerCookingHandler()).m_ServerData.m_cookingState = ProcessingState.Completed;
+        dough.Add(new CookableBaseComposition { Step = cooking });
+        w.Hold(dough);
+        var goal = new CookedCompositeAssembledNode { m_composition = new[] { Leaf("dough"), Leaf("tomato") },
+            m_cookingStep = cooking, m_progress = CookedCompositeOrderNode.CookingProgress.Cooked };
+        AssemblyJob(w, new[] { plate }, new GameObject[0], goal);
+        var window = UnityEngine.Object.FindObjectsOfType<ServerPlateStation>().Single().gameObject;
+        var area = new KitchenAccess { Player = 1 };
+        area.Peer = new KitchenAccess { Player = 2, Peer = area };
+        area.Peer.UpdateRoutes(new GameObject("peer").Add(new BoxCollider()), new[] { counter, w.Target }, true, 1);
+        area.UpdateRoutes(w.Chef.GroundCollider, new[] { w.Target, window, counter }, true, 1);
+        w.Tasks.Coordinated = true;
+        w.Tasks.Area = area;
+        var orders = AssemblyOrders.Observe();
+        Check(!w.Tasks.Choices(w.Chef, orders, new HashSet<string>(), false).Any(c => c.Exchange != null),
+            "a chef with a direct plating route keeps their cooked base");
+        area.UpdateRoutes(w.Chef.GroundCollider, new[] { w.Target, window }, true, 2);
+        var transfer = w.Tasks.Choices(w.Chef, orders, new HashSet<string>(), true).Single(c => c.Exchange != null);
+        Check(transfer.Exchange.Item == dough && transfer.Exchange.Counter == w.Target && transfer.Exchange.PlateSource == counter,
+            "the blocked cook may hand over cooked food for remote plating on a shared board");
+        w.Tasks.ConfigureExchange(transfer.Exchange);
+        Check(w.Tasks.Start(w.Chef, 1, new ControlCommand { Operation = "task", Id = "handoff", Task = transfer.Request }) == null,
+            "cooked base handoff accepted");
+        DriveAssembly(w);
+        Check(w.Tasks.Run.State == "succeeded" && ActionObservations.Occupant(w.Target) == dough,
+            "cooked contents are preserved for the plating chef");
     }
 
     private static void ExchangeCounters()
