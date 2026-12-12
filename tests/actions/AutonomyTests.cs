@@ -14,6 +14,7 @@ internal static partial class Program
         AssignedRelay();
         SharedBoard();
         ExchangeCounters();
+        MovingExchange();
         RemotePlating();
         HeatAccessTransfer();
         IdleCargo();
@@ -393,6 +394,40 @@ internal static partial class Program
         DriveAssembly(w);
         Check(w.Tasks.Run.State == "succeeded" && ActionObservations.Occupant(w.Target) == dough,
             "cooked contents are preserved for the plating chef");
+    }
+
+    private static void MovingExchange()
+    {
+        var w = new World();
+        var carrier = w.Delivery();
+        carrier.Add(new DynamicGridLocation());
+        var other = w.Delivery();
+        var area = new KitchenAccess { Player = 1 };
+        area.Peer = new KitchenAccess { Player = 2, Peer = area };
+        var here = w.Chef.GroundCollider;
+        var there = new GameObject("second support").Add(new BoxCollider());
+
+        carrier.transform.position = Vector3.zero;
+        area.UpdateRoutes(here, new[] { carrier, w.Target }, true, 1);
+        area.Peer.UpdateRoutes(there, new[] { other }, true, 1);
+        Check(area.TimeToPeer(carrier) == float.MaxValue, "an unseen stop is not a shipping route");
+        carrier.transform.position = new Vector3(5, 0, 0);
+        area.UpdateRoutes(here, new[] { w.Target }, false, 3);
+        area.Peer.UpdateRoutes(there, new[] { other, carrier }, true, 3);
+        Check(area.TimeToPeer(carrier) == float.MaxValue && area.Peer.TimeToPeer(carrier) == float.MaxValue,
+            "neither a stale stance nor one-way movement proves a return route");
+        carrier.transform.position = Vector3.zero;
+        area.UpdateRoutes(here, new[] { w.Target, carrier }, true, 5);
+        area.Peer.UpdateRoutes(there, new[] { other }, true, 5);
+        Check(area.TimeToPeer(carrier) == 2, "a complete observed round trip predicts the next reachable stop");
+        area.UpdateRoutes(here, new[] { w.Target }, false, 5.5f);
+        Check(area.TimeToPeer(carrier) == 1.5f, "a partial search during pickup keeps the same docked counter");
+        carrier.transform.position = new Vector3(0, 0, 1);
+        area.UpdateRoutes(here, new[] { w.Target }, false, 6);
+        Check(area.TimeToPeer(carrier) == float.MaxValue, "a missed departure invalidates the sender's route immediately");
+        area.Peer.Clear();
+        area.UpdateRoutes(here, new[] { w.Target, carrier }, true, 7);
+        Check(area.TimeToPeer(carrier) == float.MaxValue, "never reuse a carrying route after a change of support");
     }
 
     private static void ExchangeCounters()

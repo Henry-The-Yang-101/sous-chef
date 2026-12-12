@@ -14,6 +14,9 @@ namespace SousChef.Plugin.Actions
         internal KitchenAccess Peer;
         internal int Player;
         private readonly Dictionary<GameObject, float> routes = new Dictionary<GameObject, float>();
+        private readonly HashSet<GameObject> current = new HashSet<GameObject>();
+        private readonly Dictionary<GameObject, CounterMotion> visits = new Dictionary<GameObject, CounterMotion>();
+        private float lastObservation;
         private readonly HashSet<GameObject> prep = new HashSet<GameObject>();
         private bool hasCooker, hasMixer;
         private bool HasEquipment { get { return hasCooker || hasMixer; } }
@@ -32,7 +35,7 @@ namespace SousChef.Plugin.Actions
 
         internal void Clear()
         {
-            ClearRoles(); routes.Clear(); observer = null; actor = null; floor = null; refreshAt = 0;
+            ClearRoles(); routes.Clear(); current.Clear(); visits.Clear(); observer = null; actor = null; floor = null; refreshAt = 0;
             confirmed = complete = false;
         }
         internal void Observe(PlayerControls player, NavigationActions navigation)
@@ -65,10 +68,24 @@ namespace SousChef.Plugin.Actions
             // One cold catalogue per chef can show disjoint halves of a
             // connected floor. Require a second observation on that support.
             confirmed = exhaustive || floor != null && floor == support;
+            if (floor != support) visits.Clear();
             if (floor != support || exhaustive) routes.Clear();
             floor = support;
             complete = exhaustive;
-            foreach (var station in reachable) routes[station] = now + 4;
+            lastObservation = now;
+            current.Clear();
+            foreach (var station in reachable)
+            {
+                current.Add(station);
+                routes[station] = now + 4;
+                if (!visits.ContainsKey(station) && station.GetComponent<DynamicGridLocation>() != null &&
+                    station.GetComponent<ServerAttachStation>() != null) visits.Add(station, new CounterMotion());
+            }
+            foreach (var station in new List<GameObject>(visits.Keys))
+            {
+                if (station == null) { visits.Remove(station); continue; }
+                visits[station].Observe(station.transform.position, now, current.Contains(station));
+            }
             ClearRoles();
             // Classify a station once per catalogue, not per candidate portion.
             foreach (var target in new List<GameObject>(routes.Keys))
@@ -97,7 +114,26 @@ namespace SousChef.Plugin.Actions
         {
             return Peer != null && complete && Peer.OwnSide(target) && !OwnSide(target);
         }
-        internal bool Shared(GameObject target) { return Peer != null && OwnSide(target) && Peer.OwnSide(target); }
+        // Starting a walk often invalidates the search frontier for a frame.
+        // A partial search may reuse a fresh route only while the observed
+        // counter is still at the same position. Movement invalidates it.
+        private bool CanUse(GameObject counter)
+        {
+            return current.Contains(counter) || !complete && routes.ContainsKey(counter) &&
+                (!visits.TryGetValue(counter, out var track) || track.StillAtStop);
+        }
+        // The sender needs a route now. The receiver needs either an
+        // immediate route or evidence from this same counter's observed
+        // travel to a reachable stop. Never infer motion from the layout.
+        internal float TimeToPeer(GameObject counter)
+        {
+            if (Peer == null || counter == null || !CanUse(counter)) return float.MaxValue;
+            if (Peer.CanUse(counter)) return 0;
+            if (!Divided || !Peer.visits.TryGetValue(counter, out var there)) return float.MaxValue;
+            float next = there.ArrivalSeconds(Peer.lastObservation);
+            if (next < float.MaxValue || !visits.TryGetValue(counter, out var here)) return next;
+            return here.ObservedTripTo(there, lastObservation);
+        }
         internal bool HasProcessor(AssemblySchedule.Stage stage) { return stage.Mixing ? hasMixer : hasCooker; }
         internal bool Divided
         {
@@ -117,7 +153,15 @@ namespace SousChef.Plugin.Actions
         }
         internal object Describe()
         {
-            return Json.Object("divided", Divided, "hasBoard", HasBoard, "hasWindow", HasWindow, "stations", routes.Count, "complete", complete);
+            var carriers = new List<object>();
+            foreach (var station in visits.Keys)
+            {
+                float transit = TimeToPeer(station);
+                if (transit > 0 && transit < float.MaxValue)
+                    carriers.Add(Json.Object("id", station.GetInstanceID(), "arrivalSeconds", transit));
+            }
+            return Json.Object("divided", Divided, "hasBoard", HasBoard, "hasWindow", HasWindow,
+                "stations", routes.Count, "complete", complete, "outgoing", carriers);
         }
     }
 

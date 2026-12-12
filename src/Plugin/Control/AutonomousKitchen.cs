@@ -309,9 +309,7 @@ namespace SousChef.Plugin.Control
                     proposals[i] = new List<KitchenChoice>();
                     if (control.unavailable != null || control.makingSpace) continue;
                     bool busy = cook.Choice != null;
-                    if (busy && (cook.Choice.Request.Assembly == null || !control.tasks.CanReassign ||
-                        control.tasks.ProtectingBatch() || ActionObservations.Held(control.target) != null &&
-                        (!control.tasks.CanMeetPartner || elapsed - cook.LastProgress < 1))) continue;
+                    if (busy && !CanInterrupt(cook)) continue;
                     foreach (var choice in cook.Planner.Choices(control.target, orders, taken, busy, control.tasks))
                     {
                         float retry;
@@ -329,6 +327,16 @@ namespace SousChef.Plugin.Control
                     Start(cooks[i], job);
                 }
             }
+            private bool CanInterrupt(Cook cook)
+            {
+                var task = cook.Control.tasks;
+                if (!task.CanReassign) return false;
+                if (cook.Choice.Support != null) return cook.Planner.Area.HasWindow;
+                if (cook.Choice.Request.Assembly == null || task.ProtectingBatch()) return false;
+                return ActionObservations.Held(cook.Control.target) == null ||
+                    task.CanMeetPartner && elapsed - cook.LastProgress >= 1;
+            }
+
             private void Yield(Cook cook, string why)
             {
                 Record(cook, "reassigned", why);

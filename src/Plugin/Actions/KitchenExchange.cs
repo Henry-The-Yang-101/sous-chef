@@ -79,7 +79,8 @@ namespace SousChef.Plugin.Actions
                     Foreign(item.Item) || Foreign(item.Source) || TaskNative.Equipment(item.Holder)) continue;
                 bool plate = item.Item.GetComponent<ServerPlate>() != null;
                 if (plate ? !NeedsPeer(null) : item.Item.GetComponent<PreparationContainer>() == null) continue;
-                if (item.Item != held && (Area.Peer.OwnSide(item.Source) || !Obtainable(item, "move_item"))) continue;
+                if (item.Item != held && (Area.Peer.OwnSide(item.Source) ||
+                    Area.TimeToPeer(item.Source) < float.MaxValue || !Obtainable(item, "move_item"))) continue;
                 var contents = RecipeProof.Composition(item.Item);
                 if (contents == null || RecipeProof.Empty(contents)) continue;
                 foreach (var order in orders)
@@ -106,23 +107,26 @@ namespace SousChef.Plugin.Actions
                             AssemblyResources.VesselFor(s, item.Item) && NeedsPeer(s));
                         if (stage == null) continue;
                     }
-                    GameObject counter = null; float bestCost = float.MaxValue;
+                    GameObject counter = null; float bestCost = float.MaxValue, transit = 0;
                     foreach (var target in navigation.Targets())
                     {
-                        if (!Area.Shared(target) || target.GetComponent<ServerConveyorStation>() != null ||
+                        float delay = Area.TimeToPeer(target);
+                        if (delay == float.MaxValue || target.GetComponent<ServerConveyorStation>() != null ||
                             ActionObservations.Occupant(target) != null) continue;
                         bool board = target.GetComponent<ServerWorkstation>() != null;
                         if (!board && !Counter(target) || !CanDeliver(item.Item, target)) continue;
-                        float cost = inventory.DistanceTo(target);
+                        float cost = inventory.DistanceTo(target) + delay * chef.Movement.RunSpeed;
                         if (board) cost += chef.Movement.RunSpeed;
-                        if (cost < bestCost) { counter = target; bestCost = cost; }
+                        if (cost < bestCost) { counter = target; bestCost = cost; transit = delay; }
                     }
                     if (counter == null) continue;
                     var job = Duty(ExchangeAction, item.Item == held ? counter : item.Source,
                         plate || plateSource != null ? 1 : 2, order.Expires ? order.Ticket.Remaining : float.MaxValue);
                     job.Exchange = new KitchenExchange { Order = order, Item = item.Item, Contents = contents,
                         Source = item.Source, Counter = counter, Processing = stage, PlateSource = plateSource };
-                    job.Offer.Reason = plate ? "pass_finished_dish" : plateSource != null ? "pass_for_plating" : "pass_loaded_base";
+                    job.Offer.PassiveSeconds = transit;
+                    job.Offer.Reason = transit > 0 ? "send_on_moving_counter" :
+                        plate ? "pass_finished_dish" : plateSource != null ? "pass_for_plating" : "pass_loaded_base";
                     if (job.Offer.PreferTo(best?.Offer)) best = job;
                 }
             }
@@ -138,7 +142,7 @@ namespace SousChef.Plugin.Actions
                 if (exchange.Counter == null) return exchange.Item.GetComponent<IngredientPropertiesComponent>() != null;
             }
             else if (!exchange.Order.Live || !NeedsPeer(exchange.Processing, exchange.PlateSource) ||
-                !Area.Shared(exchange.Counter) || !RecipeProof.Equal(RecipeProof.Composition(exchange.Item), exchange.Contents))
+                Area.TimeToPeer(exchange.Counter) == float.MaxValue || !RecipeProof.Equal(RecipeProof.Composition(exchange.Item), exchange.Contents))
                 return false;
             return ActionObservations.Occupant(exchange.Counter) == null && CanDeliver(exchange.Item, exchange.Counter);
         }

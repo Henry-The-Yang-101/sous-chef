@@ -205,32 +205,38 @@ namespace SousChef.Plugin.Actions
             try
             {
                 RefreshWorld();
+                // A pass can take several seconds to line up. If a plate has
+                // arrived for service, let the courier park that ingredient
+                // and collect it before the route disappears again.
+                bool courier = dutiesOnly && current != null && current.assembly == null;
                 // A blocked cook holding a portion may be waiting on the
                 // other side's plate or appliance. Release only that exact
                 // portion here, never preempt a productive carrying trip.
-                if (dutiesOnly && ActionObservations.Held(actor) != null)
+                if (dutiesOnly && !courier && ActionObservations.Held(actor) != null)
                 {
                     var transfer = OfferExchange(orders);
                     if (transfer != null) choices.Add(transfer);
                     return choices;
                 }
-                var extinguisher = ReachableFireTool();
-                if (extinguisher != null) choices.Add(Duty("put_out_fire", extinguisher.Source, 0, 0));
-                var ready = ProcessingStation(true, true);
-                if (ready != null)
-                    choices.Add(Duty("monitor_equipment", ready, 0, TaskNative.Remaining(ActionObservations.Receiver(ready), TaskNative.IsMixer(ready), true)));
                 GameObject window;
                 var dish = PlatedDish(out window);
-                if (dish != null)
+                if (dish != null && (!courier || Area.OwnSide(dish.Source)))
                 {
                     float expiry;
                     DishExpiry(dish.Item, window, out expiry);
                     choices.Add(Duty("deliver_completed_dishes", dish.Source, 1, expiry));
                 }
-                if (dish == null && (!dutiesOnly || current != null && current.assembly?.Waiting != null))
+                if (courier) return choices;
+                var extinguisher = ReachableFireTool();
+                if (extinguisher != null) choices.Add(Duty("put_out_fire", extinguisher.Source, 0, 0));
+                var ready = ProcessingStation(true, true);
+                if (ready != null)
+                    choices.Add(Duty("monitor_equipment", ready, 0, TaskNative.Remaining(ActionObservations.Receiver(ready), TaskNative.IsMixer(ready), true)));
+                if (dish == null)
                 {
                     var exchangeJob = OfferExchange(orders);
-                    if (exchangeJob != null) choices.Add(exchangeJob);
+                    if (exchangeJob != null && (!dutiesOnly || current?.assembly?.Waiting != null || exchangeJob.Offer.PassiveSeconds > 0))
+                        choices.Add(exchangeJob);
                 }
                 if (dutiesOnly)
                 {
