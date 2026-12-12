@@ -61,6 +61,9 @@ flowchart LR
   navigator. A changed ticket, blocked route or lost ingredient can trigger
   reassignment. Moving kitchens can still delay service while the chefs
   wait for a safe route or learn a counter's travel.
+- The planner uses the existing recipe support for fixed ingredients,
+  chopping, cooking and mixing. It skips unsupported recipes such as
+  those with optional branches.
 
 ## Test a headless round
 
@@ -85,3 +88,10 @@ that the same utensil is emptied and any resulting fire is out. For a human
 handoff trial, start with `--auto-assist --level s_sushi_1_1` and use
 `--level s_sushi_1_1 --partner-ingredient SushiFish --partner-handoff --pause`
 in place of the fire trial options.
+
+To investigate a stall, start with the chef's `deferred` reasons if idle.
+For an active job, compare `stalledSeconds` with the most recent assembly
+decision, target ID and navigation state in the trace. A chef waiting for
+food to cook can go several seconds without issuing a new input. Check
+`report.json` for the actual server score and `end-of-round.json` for any
+remaining claims after a full round.
