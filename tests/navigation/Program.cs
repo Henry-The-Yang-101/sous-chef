@@ -1209,6 +1209,22 @@ internal static class Program
         Check(physics.ProjectedLandingClear(link,.2f), "a changed schedule cannot permanently close a safe stationary exit");
 
         w=PortalWorld(out a,out b); station=w.AddStation(); station.transform.position=new Vector3(12,0,0);
+        navigation=w.Navigate(station); navigation.CoordinatedWalking=true;
+        slidingExit=b.GetComponent<TeleportalPlayerReceiver>().m_attachPoint;
+        dock=slidingExit.position;
+        Time.realtimeSinceStartup+=.05f; navigation.Tick(w.Chef);
+        slidingExit.position=new Vector3(5,1,0);
+        Time.realtimeSinceStartup+=.05f; navigation.Tick(w.Chef);
+        slidingExit.position=new Vector3(1.5f,1,0);
+        for (int i=0;i<5;i++) { Time.realtimeSinceStartup+=.05f; navigation.Tick(w.Chef); }
+        Check(w.LastInput.sqrMagnitude==0 && navigation.Action.State=="navigating" &&
+            (string)((Json.Record)navigation.Describe())["phase"]=="waiting_portal_route",
+            "a safe landing on a disconnected island requires a fresh route before entering");
+        slidingExit.position=dock;
+        for (int i=0;i<6;i++) { Time.realtimeSinceStartup+=.05f; navigation.Tick(w.Chef); }
+        Check(w.LastInput.x<-.9f,"ready to enter when the receiver again reaches the requested island");
+
+        w=PortalWorld(out a,out b); station=w.AddStation(); station.transform.position=new Vector3(12,0,0);
         w.Chef.transform.position=new Vector3(1.7f,0,.5f);
         navigation=w.Navigate(station); Time.realtimeSinceStartup+=.02f; navigation.Tick(w.Chef);
         Check((string)((Json.Record)navigation.Describe())["phase"]=="entering_portal" && w.LastInput.sqrMagnitude==0,

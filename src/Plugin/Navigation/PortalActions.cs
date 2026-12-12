@@ -84,6 +84,19 @@ namespace SousChef.Plugin.Navigation
                 }
                 Stop("teleport_entry_blocked"); return;
             }
+            if (CoordinatedWalking && activePortal.HasMoved && waypoint + 1 < route.Count)
+            {
+                // A safe landing can still be on a different island from the
+                // route we selected. Reuse the route only if its exit connects.
+                var plannedExit = route[waypoint + 1];
+                if (Vector3.Distance(plannedExit, activePortal.Exit) > physics.BodyRadius &&
+                    !physics.PortalSegment(activePortal.Exit, plannedExit, activePortal.ExitTrigger))
+                {
+                    Trace("portal_exit_changed", activePortal.Exit, Vector3.zero);
+                    activePortal = null; lastPlan = -1;
+                    move(Vector3.zero, commandMilliseconds); return;
+                }
+            }
             if (!physics.PortalEntry(physics.Position, activePortal))
             { Stop("teleport_entry_blocked"); return; }
             if (YieldAtPortal(activePortal, commandMilliseconds)) return;
