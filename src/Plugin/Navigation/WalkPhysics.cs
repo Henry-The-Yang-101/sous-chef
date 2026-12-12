@@ -949,7 +949,17 @@ namespace SousChef.Plugin.Navigation
             int count = Physics.RaycastNonAlloc(origin, delta.normalized, hits, delta.magnitude, ~0, QueryTriggerInteraction.Ignore); Queries++;
             if (count == hits.Length) { Overflow = true; return false; }
             for (int i = 0; i < count; i++)
-                if (hits[i].collider != target && !hits[i].collider.transform.IsChildOf(target.transform) && Blocks(hits[i].collider)) return false;
+            {
+                Collider hit = hits[i].collider;
+                if (hit == target || hit.transform.IsChildOf(target.transform) || !Blocks(hit)) continue;
+                // Shared fixtures can have a solid shell flush with a child
+                // interaction trigger. A ray ending on its own shell has reached
+                // the station. Any earlier hit, other fixture or hazard blocks.
+                Transform fixture = target.transform.parent;
+                if (grid != null && target.isTrigger && fixture != null && hit.transform.IsChildOf(fixture) &&
+                    !Dangerous(hit) && hits[i].distance >= delta.magnitude - Mathf.Min(.01f, target.contactOffset)) continue;
+                return false;
+            }
             return true;
         }
     }

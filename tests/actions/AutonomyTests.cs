@@ -9,6 +9,7 @@ internal static partial class Program
     private static void AutonomousOrders()
     {
         DirectedServingRoutes();
+        LatePreparationBase();
         var w = new World();
         var plate = AssemblyPlate(w, w.Delivery());
         var supply = w.Delivery();
@@ -126,5 +127,32 @@ internal static partial class Program
         catalog["complete"] = true;
         Check(select.Invoke(w.Tasks, result) == null, "a complete map proving the window unreachable still wins");
         inventory.EndObservation();
+    }
+
+    private static void LatePreparationBase()
+    {
+        var w = new World();
+        var plate = AssemblyPlate(w, w.Delivery());
+        var holder = w.Delivery();
+        holder.Add(new Pickup());
+        holder.transform.position = new Vector3(-2,0,0);
+        var request = AssemblyJob(w, new[] { plate }, new GameObject[0], Leaf("bun"), Leaf("cheese"));
+        request.Assembly.Bases.Clear();
+        StartAssembly(w, request);
+        w.Tick(.1f);
+        Check(w.Tasks.Owns(plate), "a ticket can reserve an empty plate before its preparation base arrives");
+        var bun = new GameObject("fresh base");
+        bun.Add(new PhysicalAttachment()); bun.Add(new Pickup()); bun.Add(new IngredientTransfer());
+        bun.Add(new PreparationContainer { m_ingredientOrderNode = new Definition { name = "bun", m_uID = 1 } });
+        bun.Add(new BaseComposition());
+        bun.Add(new ServerIngredientContainer());
+        holder.GetComponent<ServerAttachStation>().Item = bun;
+        AssemblyFood(w, w.Target, "cheese");
+        int additions = DriveAssembly(w, beforeArrival: (target, operation) => {
+            if (operation == "transfer_contents" && ActionObservations.Receiver(target) == plate)
+                Check(RecipeProof.Equal(RecipeProof.Composition(bun), Recipe(Leaf("bun"), Leaf("cheese"))),
+                    "a newly discovered base takes additions before plating");
+        });
+        Check(additions == 2 && w.Tasks.Run.State == "succeeded", "preparation bases discovered mid-order reach the final plate");
     }
 }

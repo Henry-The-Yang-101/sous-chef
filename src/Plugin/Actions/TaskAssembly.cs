@@ -77,7 +77,10 @@ namespace SousChef.Plugin.Actions
         }
         private void SelectAssemblyWorkspace()
         {
-            if (assembly.Root.Vessel != null || assembly.Base == null) return;
+            if (assembly.Base == null || assembly.Plating != null) return;
+            // A preparation base can first appear after a dispenser pickup or
+            // chop. Until the first addition, the empty plate is provisional.
+            if (assembly.Root.Vessel != null && (!assembly.Automatic || assembly.Root.Vessel != assembly.Base)) return;
             assembly.Root.Vessel = assembly.Base;
             // Keep a partially plated dish intact. For an empty plate, an
             // assigned preparation base retains the native addition rules and

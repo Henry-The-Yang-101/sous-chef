@@ -1149,6 +1149,31 @@ internal static class Program
         Check(navigation.Action.State=="navigating" && (long)((Json.Record)navigation.Describe())["catalogRevision"]==currentRevision,
             "observation-only warming cannot tick, cancel, or replan an input-owning action");
     }
+    private static void CompoundStationSight()
+    {
+        var w = new World();
+        w.AddFloor((x,z) => 0);
+        var station = w.AddStation();
+        var fixture = new GameObject("compound station");
+        station.transform.parent = fixture.transform;
+        var trigger = station.GetComponent<BoxCollider>();
+        trigger.isTrigger = true;
+        var shell = new GameObject("blocking body").Add(new BoxCollider());
+        shell.transform.parent = fixture.transform;
+        w.Colliders.Add(shell);
+        var physics = w.Ready();
+        var stance = new Vector3(0,0,-1);
+        float overlap = 0;
+        Physics.Ray = (origin, axis, length, mask) =>
+            new[] { new RaycastHit { collider = shell, distance = length - overlap } };
+        Check(physics.Sight(stance, trigger), "contact with the flush shell of a compound station reaches its interaction trigger");
+        overlap = .15f;
+        Check(!physics.Sight(stance, trigger), "a projecting barrier on the same fixture still obstructs sight");
+        overlap = 0;
+        shell.transform.parent = null;
+        Check(!physics.Sight(stance, trigger), "an unrelated collider at the same distance still obstructs sight");
+    }
+
     private static void StationConnectorReuse()
     {
         var w = new World();
@@ -1555,7 +1580,7 @@ internal static class Program
     }
     private static void Main()
     {
-        WalkingStallRecovery(); StallAvoidanceGeometry(); DoorwayChanges(); StationConnectorReuse(); FocusedPlanning(); SearchContinuity(); ShallowCeilingContacts(); EquivalentVerticalStarts(); ConveyorSearchContinuity(); CertifiedStart(); IdlePlanningCadence(); NativeArrivalBraking(); NativeFlatMeshSeam(); Portals(); CapturedStairCorner(); CapturedFloorCorner(); CapturedPlatformDock(); CapturedConveyorLip(); CapturedBalloonSeam(); CapturedStairContact(); GroundSettling(); ShallowLandingContact(); SupportedAirborneWalking(); StepsAndRamps(); InteriorFlow(); DirectedConveyors(); MovingBoundary(); EmptyHandsBin(); ArrivalMotion(); ApproachFallback(); SlowFrames();
+        WalkingStallRecovery(); StallAvoidanceGeometry(); DoorwayChanges(); CompoundStationSight(); StationConnectorReuse(); FocusedPlanning(); SearchContinuity(); ShallowCeilingContacts(); EquivalentVerticalStarts(); ConveyorSearchContinuity(); CertifiedStart(); IdlePlanningCadence(); NativeArrivalBraking(); NativeFlatMeshSeam(); Portals(); CapturedStairCorner(); CapturedFloorCorner(); CapturedPlatformDock(); CapturedConveyorLip(); CapturedBalloonSeam(); CapturedStairContact(); GroundSettling(); ShallowLandingContact(); SupportedAirborneWalking(); StepsAndRamps(); InteriorFlow(); DirectedConveyors(); MovingBoundary(); EmptyHandsBin(); ArrivalMotion(); ApproachFallback(); SlowFrames();
         WorkerStartingStateChanges(); LoosePickupBodies(); StationaryThrowStances(); GroundedMovement();
         Console.WriteLine("PASS: " + checks + " navigator integration checks (analytical geometry; not PhysX)");
     }
