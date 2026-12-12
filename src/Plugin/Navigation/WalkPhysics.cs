@@ -331,7 +331,17 @@ namespace SousChef.Plugin.Navigation
         private bool SupportConnected(RaycastHit from, RaycastHit to)
         {
             if (!WalkHeight.Connected(from.point.y, to.point.y, StepHeight)) return false;
-            return ContinuousSupport(from, to) || NativeStep(to.point.y > from.point.y ? to.collider : from.collider);
+            if (ContinuousSupport(from, to) || NativeStep(to.point.y > from.point.y ? to.collider : from.collider)) return true;
+            // A sphere first accepts the rounded lip at the native slope
+            // cutoff. Its contact point may then switch abruptly from the ramp
+            // to the flat tread. Both samples and the intervening sweep must
+            // remain clear. Flat steps and transverse ramp edges do not qualify.
+            var high = from.point.y > to.point.y ? from : to;
+            var low = from.point.y > to.point.y ? to : from;
+            return high.point.y - low.point.y <= roundedRise && high.collider is BoxCollider &&
+                low.collider is BoxCollider && Mathf.Abs(high.collider.transform.up.y) > .9999f &&
+                Mathf.Abs(low.collider.transform.up.y) < .99f && high.normal.y < .99f && low.normal.y < .99f &&
+                Vector3.Dot(high.normal, low.normal) > .95f && SlopeInterior(high.point, low.collider, radius);
         }
         private static bool ContinuousSupport(RaycastHit from, RaycastHit to)
         {
@@ -345,11 +355,14 @@ namespace SousChef.Plugin.Navigation
             // error between the reconstructed foot and returned tangent normal.
             // Keep flat/flat ledges and near-flat mesh seams on the strict bound;
             // every accepted slope connector still undergoes the full body sweep.
-            float tolerance = from.normal.y < .99f || to.normal.y < .99f ? .0025f : .0001f;
+            bool ramp = from.collider is BoxCollider && Mathf.Abs(from.collider.transform.up.y) < .99f ||
+                to.collider is BoxCollider && Mathf.Abs(to.collider.transform.up.y) < .99f;
+            float tolerance = ramp ? .005f : from.normal.y < .99f || to.normal.y < .99f ? .0025f : .0001f;
             return rise >= Mathf.Min(0, Mathf.Min(a, b)) - tolerance && rise <= Mathf.Max(0, Mathf.Max(a, b)) + tolerance;
         }
-        private bool Ground(Vector3 point, out RaycastHit best, float dropDistance = -1)
+        private bool Ground(Vector3 point, out RaycastHit best, out float lift, float dropDistance = -1)
         {
+            lift = 0;
             best = new RaycastHit(); float step = StepHeight;
             // Match GroundCast's spherical contact for the chef centre. Rays miss
             // the rounded contact at the lips of native stair wedges.
@@ -372,6 +385,20 @@ namespace SousChef.Plugin.Navigation
                 if (foot.y - point.y > reach - .08f || point.y - foot.y > drop - .08f) continue;
                 best = hit; best.point = foot; distance = hit.distance; contactHeight = hit.point.y;
             }
+            // A walkable ramp and the rounded lip of the next tread can
+            // contact the capsule together. Keep the ramp as the supporting
+            // normal, but sweep the body at the higher sphere contact. The
+            // lip alone never supplies ground or authorizes a step.
+            if (distance != Single.MaxValue && best.collider is BoxCollider &&
+                Mathf.Abs(best.collider.transform.up.y) < .99f && best.normal.y < .99f)
+                for (int i = 0; i < count; i++)
+                {
+                    var lip = hits[i];
+                    if (lip.distance <= 0 || lip.distance >= distance || !(lip.collider is BoxCollider) ||
+                        Mathf.Abs(lip.collider.transform.up.y) < .9999f || Dangerous(lip.collider) ||
+                        lip.normal.y <= 0 || Vector3.Dot(lip.normal, best.normal) < .9f || distance - lip.distance > roundedRise) continue;
+                    lift = Mathf.Max(lift, distance - lip.distance);
+                }
             // PhysX can report a slightly tilted sphere contact at an internal
             // triangle seam on a flat mesh, lowering the reconstructed foot by
             // radius*(1-normal.y). Confirm the actual plane under the centre;
@@ -444,8 +471,9 @@ namespace SousChef.Plugin.Navigation
             float dropDistance = -1, bool bridgeGap = true)
         {
             point = guess; support = null;
-            if (!Ground(guess, out hit, dropDistance)) return Fail("ground_probe", guess);
-            point.y = hit.point.y; support = hit.collider;
+            float lift;
+            if (!Ground(guess, out hit, out lift, dropDistance)) return Fail("ground_probe", guess);
+            point.y = hit.point.y + lift; support = hit.collider;
             // A travelator's rounded side contact is not a controllable lane.
             // The native belt pushes the chef off that lip, so routes must turn
             // on its top rather than shortcut around an overhanging corner.
@@ -477,8 +505,8 @@ namespace SousChef.Plugin.Navigation
             // still support the centre; native Steppable contact is kept above.
             RaycastHit plane = FloorBelow(point, nativeRadius + .01f);
             if (Overflow || plane.collider != null && (Dangerous(plane.collider) || plane.normal.y < MinimumGroundNormal)) return false;
-            if (plane.collider != null)
-                return plane.normal.y < .99f || Mathf.Abs(plane.point.y - box.bounds.max.y) <= Mathf.Max(.0025f, roundedRise);
+            if (plane.collider != null && (plane.normal.y < .99f ||
+                Mathf.Abs(plane.point.y - box.bounds.max.y) <= Mathf.Max(.0025f, roundedRise))) return true;
             if (!bridgeGap || outsideX && outsideZ || roundedReach <= 0) return false;
 
             // A round contact can reach from either bank. Look for the second
@@ -492,6 +520,14 @@ namespace SousChef.Plugin.Navigation
             Vector3 edge = box.transform.TransformPoint(local + box.center);
             edge.y = box.bounds.max.y;
             if (Vector3.Dot(point - edge, across) > roundedReach) return false;
+            // At a short ramp the sphere can touch the upper tread while the
+            // centre is still above the lower one. Require an actual inclined
+            // plane leading up this face, with room for the chef across it.
+            RaycastHit ramp = FloorBelow((point + edge) * .5f, nativeRadius);
+            if (Overflow) return false;
+            if (ramp.collider != null && !Dangerous(ramp.collider) && ramp.normal.y >= MinimumGroundNormal &&
+                ramp.normal.y < .99f && Vector3.Dot(ramp.normal, across) > 0 && SlopeInterior(point, ramp.collider, radius)) return true;
+            if (plane.collider != null) return false;
             RaycastHit opposite = FloorBelow(edge + across * (2 * roundedReach), roundedRise + .001f);
             return !Overflow && opposite.collider != null && opposite.collider != box && !Dangerous(opposite.collider) &&
                 opposite.normal.y >= .99f && Mathf.Abs(opposite.point.y - edge.y) <= roundedRise;
