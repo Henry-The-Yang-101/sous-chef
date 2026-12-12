@@ -376,6 +376,19 @@ internal static partial class Program
         var handoff = planner.Choices(w.Chef, orders, assigned, true, w.Tasks);
         Check(handoff.Single().Target == ingredient && handoff[0].Support == orders[0],
             "a blocked cook can immediately pass a held portion needed by a waiting teammate");
+        var stranded = SpawnAssemblyIngredient(w, prefab);
+        w.Target.GetComponent<ServerAttachStation>().Item = stranded;
+        planner.ReservedByOther = (_, item) => item == stranded;
+        first.UpdateRoutes(w.Chef.GroundCollider, new[] { source, w.Target }, true, 2);
+        handoff = planner.Choices(w.Chef, orders, assigned, true, w.Tasks);
+        Check(handoff.Single().Target == ingredient,
+            "a reserved ingredient on the sender's counter cannot mask a matching portion in hand");
+        first.UpdateRoutes(w.Chef.GroundCollider, new[] { source }, true, 3);
+        second.UpdateRoutes(new GameObject("moved floor").Add(new BoxCollider()), new[] { window, w.Target }, true, 3);
+        Check(!planner.Choices(w.Chef, orders, assigned, true, w.Tasks).Any(c => c.Support != null),
+            "a portion already on the receiving side suppresses a duplicate pass");
+        w.Target.GetComponent<ServerAttachStation>().Item = null;
+        planner.ReservedByOther = null;
         w.Hold(SpawnAssemblyIngredient(w, AssemblyRawPrefab(w, "other", 0)));
         Check(!planner.Choices(w.Chef, orders, assigned, true, w.Tasks).Any(c => c.Support != null),
             "carrying something else does not authorize leaving an order for a fresh fetch");

@@ -228,13 +228,29 @@ namespace SousChef.Plugin.Actions
                     // Count loose food separately from plate and processor
                     // contents. A portion already across the gap blocks a new
                     // fetch, while one still here should be used before stock.
-                    var existing = inventory.Items.Find(item => !item.Supply && item.Item != null &&
-                        item.IngredientId != null && !TaskNative.Burnt(item.Item) && AssemblyPreparation.Produces(item.Item, need.Goal));
+                    var held = ActionObservations.Held(chef);
+                    LogisticsItem existing = null;
+                    bool supplied = false;
+                    foreach (var item in inventory.Items)
+                    {
+                        if (item.Supply || item.Item == null || item.IngredientId == null || TaskNative.Burnt(item.Item) ||
+                            !AssemblyPreparation.Produces(item.Item, need.Goal)) continue;
+                        // Station occupants appear before loose items in the
+                        // inventory. A reserved portion stranded here must not
+                        // mask the one in hand. Food already at its destination
+                        // takes precedence over both, regardless of scan order.
+                        if (item.Item != held && (board != Area && board.OwnSide(item.Source) ||
+                            item.Item.GetComponent<WorkableItem>() == null && consumer.OwnSide(item.Source)))
+                        { supplied = true; break; }
+                        if (existing == null || item.Item == held || existing.Item != held &&
+                            (existing.InUse || Foreign(existing.Source) || Foreign(existing.Item))) existing = item;
+                    }
+                    if (supplied) continue;
                     if (existing == null && !Area.OwnSide(entry.Source)) continue;
                     var source = existing ?? entry;
                     if (requiredItem != null && source.Item != requiredItem) continue;
                     if (source.InUse || Foreign(source.Source) || Foreign(source.Item) ||
-                        !source.Supply && source.Item != ActionObservations.Held(chef) &&
+                        !source.Supply && source.Item != held &&
                         (Area.OtherSide(source.Source) || !Area.OwnSide(source.Source) &&
                             !Reachable(source.Source) && !navigation.SharesCurrentSupport(source.Source))) continue;
                     // A completed portion on a shared board is already at
