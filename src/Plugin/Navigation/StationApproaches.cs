@@ -28,7 +28,36 @@ namespace SousChef.Plugin.Navigation
             return Approach(probe.Point, target, out stance, cell.SurfaceHistory, probe);
         }
 
+        internal bool AllowDockAccess { get; set; }
+
         private bool Approach(Vector3 foot, Collider target, out Vector3 stance, int surfaceHistory, Probe probe)
+        {
+            if (CentreApproach(foot, target, out stance, surfaceHistory, probe)) return true;
+            // A moving counter can dock behind the rail of its own grid.
+            // The cell centre is then occupied by the rail. The outer part
+            // of the same native interaction cell may still be walkable.
+            if (!AllowDockAccess || target == null || !target.isTrigger ||
+                !(Grid(target) is DynamicGridLocation location)) return false;
+            IGridLocation grid = location;
+            var manager = grid.AccessGridManager;
+            if (manager == null || !manager.isActiveAndEnabled ||
+                !target.transform.IsChildOf(manager.transform)) return false;
+            var near = Vector3.Lerp(foot, location.transform.position, .35f) + Vector3.up * pivotToFoot;
+            var at = manager.GetUnclampedGridLocationFromPos(near);
+            var destination = grid.GridIndex;
+            if (at.Y != destination.Y || Math.Abs(at.X - destination.X) + Math.Abs(at.Z - destination.Z) != 1) return false;
+            var offset = manager.GetPosFromGridLocation(at) - manager.GetPosFromGridLocation(destination);
+            // Leave a little more than the arrival tolerance inside the edge
+            // so a final brake does not select a different grid cell.
+            var candidate = location.transform.position + offset * 1.41f;
+            candidate.y = foot.y;
+            Collider support;
+            return Vector3.Distance(candidate, foot) <= Spacing &&
+                StationaryStand(candidate, out stance, out support) && Mathf.Abs(stance.y - foot.y) <= .22f &&
+                Sight(stance, target) && Segment(foot, stance, ref surfaceHistory);
+        }
+
+        private bool CentreApproach(Vector3 foot, Collider target, out Vector3 stance, int surfaceHistory, Probe probe)
         {
             stance = foot;
             if (target == null || (interactMask & (1 << target.gameObject.layer)) == 0) return false;

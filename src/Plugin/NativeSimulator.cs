@@ -331,7 +331,18 @@ namespace SousChef.Plugin
             bool start = physics.Stand(new Vector3(v[0],v[1],v[2]), out from, out a);
             bool end = physics.Stand(new Vector3(v[3],v[4],v[5]), out to, out b);
             bool clear = start && end && physics.Segment(from, to);
-            Write("probe.json", Json.Object("error", error, "start", start, "end", end,
+            // Snapshot nearby geometry at the same physics tick as the
+            // failed connector. A later snapshot can miss a moving dock.
+            var nearby = new List<object>();
+            foreach (Collider shape in Physics.OverlapSphere(to, 2f, ~0, QueryTriggerInteraction.Collide))
+            {
+                if (shape == null) continue;
+                var bounds = shape.bounds;
+                nearby.Add(Json.Object("id", shape.GetInstanceID(), "name", shape.name,
+                    "type", shape.GetType().Name, "layer", shape.gameObject.layer, "trigger", shape.isTrigger,
+                    "min", Values.Vector(bounds.min), "max", Values.Vector(bounds.max)));
+            }
+            Write("probe.json", Json.Object("error", error, "start", start, "end", end, "colliders", nearby,
                 "from", Values.Vector(from), "to", Values.Vector(to),
                 "fromFlow", start ? Values.Vector(physics.Flow(from, a)) : null,
                 "toFlow", end ? Values.Vector(physics.Flow(to, b)) : null,

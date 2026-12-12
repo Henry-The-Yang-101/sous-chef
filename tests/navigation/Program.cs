@@ -1278,6 +1278,43 @@ internal static class Program
         Check(!physics.Sight(stance, trigger), "an unrelated collider at the same distance still obstructs sight");
     }
 
+    private static void MovingGridAccess()
+    {
+        var w = new World();
+        w.Chef.transform.position = new Vector3(0,0,1.6f);
+        w.AddFloor((x,z) => z > 1.15f ? 0 : (float?)null);
+        var station = new GameObject("moving counter");
+        var grid = new GameObject("moving grid").Add(new QuadGridManager { Station = station });
+        station.transform.parent = grid.transform;
+        var location = station.Add(new DynamicGridLocation { AccessGridManager = grid });
+        w.Chef.CurrentInteractionObjects.m_gridLocation = location;
+        var trigger = station.Add(new BoxCollider { center = Vector3.up * .5f, size = new Vector3(1,1,1), isTrigger = true });
+        var rail = new GameObject("grid frame").Add(new BoxCollider());
+        rail.transform.parent = grid.transform;
+        w.Colliders.Add(rail); w.Colliders.Add(trigger);
+        var physics = w.Ready();
+        var ground = Physics.Ray;
+        Physics.Ray = (origin, direction, length, mask) => direction.y < -.99f ?
+            ground(origin, direction, length, mask) : new[] { new RaycastHit { collider = rail, distance = length * .5f } };
+        Vector3 stance;
+        Check(!physics.Approach(w.Chef.transform.position, trigger, out stance),
+            "manual routing keeps the original centred connector");
+        physics.AllowDockAccess = true;
+        Check(physics.Approach(w.Chef.transform.position, trigger, out stance) && stance.z > 1.15f && stance.z < 1.5f,
+            "the walkable edge of the adjacent grid cell reaches a docked counter over its own frame");
+        rail.transform.parent = null;
+        Check(!physics.Approach(w.Chef.transform.position, trigger, out stance),
+            "an independent obstruction still blocks the offset approach");
+        rail.transform.parent = grid.transform;
+        grid.Station = null;
+        Check(!physics.Approach(w.Chef.transform.position, trigger, out stance),
+            "an empty or changed destination cell rejects the edge stance");
+        grid.Station = station;
+        Physics.Cast = (a,b,r,d,length) => new[] { new RaycastHit { collider = rail } };
+        Check(!physics.Approach(w.Chef.transform.position, trigger, out stance),
+            "a docking rail is never exempt from the physical capsule sweep");
+    }
+
     private static void StationConnectorReuse()
     {
         var w = new World();
@@ -1684,7 +1721,7 @@ internal static class Program
     }
     private static void Main()
     {
-        ContactExit(); WalkingStallRecovery(); StallAvoidanceGeometry(); DoorwayChanges(); CompoundStationSight(); StationConnectorReuse(); FocusedPlanning(); SearchContinuity(); ShallowCeilingContacts(); EquivalentVerticalStarts(); ConveyorSearchContinuity(); CertifiedStart(); IdlePlanningCadence(); NativeArrivalBraking(); NativeFlatMeshSeam(); ReceivingPositions(); Portals(); PairedTreads(); CapturedStairCorner(); CapturedFloorCorner(); CapturedPlatformDock(); CapturedConveyorLip(); CapturedBalloonSeam(); CapturedStairContact(); GroundSettling(); ShallowLandingContact(); SupportedAirborneWalking(); StepsAndRamps(); InteriorFlow(); DirectedConveyors(); MovingBoundary(); EmptyHandsBin(); ArrivalMotion(); ApproachFallback(); SlowFrames();
+        ContactExit(); WalkingStallRecovery(); StallAvoidanceGeometry(); DoorwayChanges(); CompoundStationSight(); MovingGridAccess(); StationConnectorReuse(); FocusedPlanning(); SearchContinuity(); ShallowCeilingContacts(); EquivalentVerticalStarts(); ConveyorSearchContinuity(); CertifiedStart(); IdlePlanningCadence(); NativeArrivalBraking(); NativeFlatMeshSeam(); ReceivingPositions(); Portals(); PairedTreads(); CapturedStairCorner(); CapturedFloorCorner(); CapturedPlatformDock(); CapturedConveyorLip(); CapturedBalloonSeam(); CapturedStairContact(); GroundSettling(); ShallowLandingContact(); SupportedAirborneWalking(); StepsAndRamps(); InteriorFlow(); DirectedConveyors(); MovingBoundary(); EmptyHandsBin(); ArrivalMotion(); ApproachFallback(); SlowFrames();
         WorkerStartingStateChanges(); LoosePickupBodies(); StationaryThrowStances(); GroundedMovement();
         Console.WriteLine("PASS: " + checks + " navigator integration checks (analytical geometry; not PhysX)");
     }

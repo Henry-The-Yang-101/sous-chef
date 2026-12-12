@@ -25,7 +25,7 @@ namespace SousChef.Plugin.Navigation
             public Destination CopyForWalk() { return (Destination)MemberwiseClone(); }
         }
         private readonly WalkPhysics physics = new WalkPhysics();
-        internal bool AllowContactExit { set { physics.AllowContactExit = value; } }
+        internal bool CoordinatedWalking { set { physics.AllowContactExit = physics.AllowDockAccess = value; } }
         public readonly ChefActionState Action = new ChefActionState();
         private readonly Dictionary<string, Destination> available = new Dictionary<string, Destination>();
         private readonly Dictionary<int, Destination> identities = new Dictionary<int, Destination>();

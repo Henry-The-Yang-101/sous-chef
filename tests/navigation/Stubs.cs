@@ -338,6 +338,11 @@ public static class PlayerControlsHelper
 }
 public struct GridIndex { public int X,Y,Z; }
 public interface IGridLocation { GridManager AccessGridManager { get; } GridIndex GridIndex { get; } }
+public class DynamicGridLocation : UnityEngine.MonoBehaviour, IGridLocation
+{
+    public GridManager AccessGridManager { get; set; }
+    public GridIndex GridIndex { get; set; }
+}
 public class GridManager : UnityEngine.MonoBehaviour
 {
     public UnityEngine.GameObject Station;

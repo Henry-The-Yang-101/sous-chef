@@ -70,7 +70,7 @@ namespace SousChef.Plugin.Control
             private void Add(ChefControl control)
             {
                 control.team = this;
-                control.navigation.AllowContactExit = true;
+                control.navigation.CoordinatedWalking = true;
                 var planner = NewTask(control, control.interactions);
                 planner.Area = new KitchenAccess { Player = control.PlayerNumber };
                 planner.ActiveAssembly = id => {
@@ -381,7 +381,7 @@ namespace SousChef.Plugin.Control
                     cook.Planner.Reset("disposed");
                     cook.Control.navigation.CoordinatePortals = false;
                     cook.Control.team = null;
-                    cook.Control.navigation.AllowContactExit = false;
+                    cook.Control.navigation.CoordinatedWalking = false;
                     if (cook.Control != primary) cook.Control.Dispose();
                 }
             }

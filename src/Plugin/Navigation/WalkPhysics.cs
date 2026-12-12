@@ -1014,6 +1014,15 @@ namespace SousChef.Plugin.Navigation
             {
                 Collider hit = hits[i].collider;
                 if (hit == target || hit.transform.IsChildOf(target.transform) || !Blocks(hit)) continue;
+                // A moving grid's frame blocks the body, but native grid
+                // selection reaches its adjacent counter over that frame.
+                // Only permit the frame of the exact same grid, never a
+                // different station, other obstacle or hazard. Stance and
+                // movement still collide with the full frame.
+                if (AllowDockAccess && target.isTrigger && grid is DynamicGridLocation &&
+                    target.transform.IsChildOf(grid.AccessGridManager.transform) &&
+                    hit.transform.IsChildOf(grid.AccessGridManager.transform) &&
+                    Grid(hit) == null && !Dangerous(hit)) continue;
                 // Shared fixtures can have a solid shell flush with a child
                 // interaction trigger. A ray ending on its own shell has reached
                 // the station. Any earlier hit, other fixture or hazard blocks.

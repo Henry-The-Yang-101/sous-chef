@@ -75,12 +75,13 @@ namespace SousChef.Plugin.Navigation
                 foreach (Collider collider in destination.Colliders)
                 {
                     Bounds bounds = collider.bounds;
+                    float reach = nav.physics.AllowDockAccess && collider.isTrigger ? 1 + WalkPhysics.Spacing : 1;
                     var area = new Region {
                         Collider = collider,
-                        Left = Mathf.FloorToInt((bounds.min.x - 1) / WalkPhysics.Spacing),
-                        Right = Mathf.CeilToInt((bounds.max.x + 1) / WalkPhysics.Spacing),
-                        Bottom = Mathf.FloorToInt((bounds.min.z - 1) / WalkPhysics.Spacing),
-                        Top = Mathf.CeilToInt((bounds.max.z + 1) / WalkPhysics.Spacing)
+                        Left = Mathf.FloorToInt((bounds.min.x - reach) / WalkPhysics.Spacing),
+                        Right = Mathf.CeilToInt((bounds.max.x + reach) / WalkPhysics.Spacing),
+                        Bottom = Mathf.FloorToInt((bounds.min.z - reach) / WalkPhysics.Spacing),
+                        Top = Mathf.CeilToInt((bounds.max.z + reach) / WalkPhysics.Spacing)
                     };
                     if ((area.Right - area.Left) * (area.Top - area.Bottom) <= 900) regions.Add(area);
                     Vector3 stance;
