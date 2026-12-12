@@ -209,6 +209,17 @@ internal static partial class Program
         w.Tasks.ReservedByOther = (_, item) => item == plate;
         Check(select.Invoke(w.Tasks, result) == null, "a targeted route never bypasses the teammate's plate reservation");
         w.Tasks.ReservedByOther = null;
+        var area = new KitchenAccess { Player = 1 };
+        var remote = new GameObject("window floor").Add(new BoxCollider());
+        area.Peer = new KitchenAccess { Player = 2, Peer = area };
+        area.Peer.UpdateRoutes(remote, new[] { window }, true, 0);
+        area.UpdateRoutes(w.Chef.GroundCollider, new[] { w.Target }, true, 0);
+        w.Tasks.Area = area;
+        Check(area.Divided && select.Invoke(w.Tasks, result) == null,
+            "a window on an isolated floor cannot take priority over a plate handoff");
+        area.UpdateRoutes(w.Chef.GroundCollider, new[] { w.Target }, false, 1, remote);
+        Check(area.Divided && ((LogisticsItem)select.Invoke(w.Tasks, result))?.Item == plate,
+            "a checked walkway permits a directed delivery while retaining separate prep roles");
         catalog["complete"] = true;
         Check(select.Invoke(w.Tasks, result) == null, "a complete map proving the window unreachable still wins");
         inventory.EndObservation();

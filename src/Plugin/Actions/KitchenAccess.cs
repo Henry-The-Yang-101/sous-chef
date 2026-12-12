@@ -22,7 +22,7 @@ namespace SousChef.Plugin.Actions
         private bool HasEquipment { get { return hasCooker || hasMixer; } }
         internal bool HasBoard { get; private set; }
         internal bool HasWindow { get; private set; }
-        private Collider floor;
+        private Collider floor, connectedFloor;
         private float refreshAt;
         private bool complete, confirmed;
         private PlayerControls actor;
@@ -35,7 +35,7 @@ namespace SousChef.Plugin.Actions
 
         internal void Clear()
         {
-            ClearRoles(); routes.Clear(); current.Clear(); visits.Clear(); observer = null; actor = null; floor = null; refreshAt = 0;
+            ClearRoles(); routes.Clear(); current.Clear(); visits.Clear(); observer = null; actor = null; floor = connectedFloor = null; refreshAt = 0;
             confirmed = complete = false;
         }
         internal void Observe(PlayerControls player, NavigationActions navigation, float now)
@@ -59,10 +59,13 @@ namespace SousChef.Plugin.Actions
                 if (known.Contains(station.GetInstanceID()) || !exhaustive && navigation.SharesCurrentSupport(station))
                     local.Add(station);
             }
-            UpdateRoutes(player.GroundCollider, local, exhaustive, now);
+            var otherFloor = Peer?.actor == null ? null : Peer.actor.GroundCollider;
+            UpdateRoutes(player.GroundCollider, local, exhaustive, now,
+                !exhaustive && navigation.HasWalkway(otherFloor) ? otherFloor : null);
         }
 
-        internal void UpdateRoutes(Collider support, IEnumerable<GameObject> reachable, bool exhaustive, float now)
+        internal void UpdateRoutes(Collider support, IEnumerable<GameObject> reachable, bool exhaustive, float now,
+            Collider walkwayTo = null)
         {
             // One cold catalogue per chef can show disjoint halves of a
             // connected floor. Require a second observation on that support.
@@ -70,6 +73,7 @@ namespace SousChef.Plugin.Actions
             if (floor != support) visits.Clear();
             if (floor != support || exhaustive) routes.Clear();
             floor = support;
+            connectedFloor = walkwayTo;
             complete = exhaustive;
             lastObservation = now;
             current.Clear();
@@ -134,6 +138,13 @@ namespace SousChef.Plugin.Actions
             return here.ObservedTripTo(there, lastObservation);
         }
         internal bool HasProcessor(AssemblySchedule.Stage stage) { return stage.Mixing ? hasMixer : hasCooker; }
+        // A checked crossing justifies asking the directed navigator for
+        // a serving route. It does not make a remote board locally usable.
+        internal bool HasWalkway
+        {
+            get { return Peer != null && floor != null && Peer.floor != null &&
+                (connectedFloor == Peer.floor || Peer.connectedFloor == floor); }
+        }
         internal bool Divided
         {
             get
@@ -162,6 +173,7 @@ namespace SousChef.Plugin.Actions
                     carriers.Add(Json.Object("id", station.GetInstanceID(), "arrivalSeconds", transit));
             }
             return Json.Object("divided", Divided, "hasBoard", HasBoard, "hasWindow", HasWindow,
+                "walkway", HasWalkway,
                 "stations", routes.Count, "complete", complete, "outgoing", carriers);
         }
     }

@@ -71,6 +71,38 @@ namespace SousChef.Plugin.Navigation
         public Bounds BodyBounds { get { return capsule.bounds; } }
         public float BodyRadius { get { return nativeRadius; } }
         public IEnumerable<Collider> Colliders { get { for (int i = 0; i < nearbyCount; i++) yield return nearby[i]; } }
+
+        // A moving support can invalidate a broad route search every frame.
+        // Adjacent floor bounds only suggest candidate crossings. Both banks
+        // must actually support a stationary chef and the ordinary walking
+        // tests must allow travel in both directions.
+        internal bool HasWalkway(Collider other)
+        {
+            var here = chef == null ? null : chef.GroundCollider;
+            if (here == null || other == null || here == other) return false;
+            Bounds a = here.bounds, b = other.bounds;
+            bool acrossX = a.max.x <= b.min.x || b.max.x <= a.min.x;
+            bool reverse = acrossX ? a.center.x > b.center.x : a.center.z > b.center.z;
+            var first = reverse ? other : here;
+            var second = reverse ? here : other;
+            var lo = first.bounds; var hi = second.bounds;
+            float end = acrossX ? lo.max.x : lo.max.z;
+            float start = acrossX ? hi.min.x : hi.min.z;
+            if (start < end || start - end > 2 * roundedReach) return false;
+            float lower = acrossX ? Mathf.Max(lo.min.z, hi.min.z) : Mathf.Max(lo.min.x, hi.min.x);
+            float upper = acrossX ? Mathf.Min(lo.max.z, hi.max.z) : Mathf.Min(lo.max.x, hi.max.x);
+            float inset = radius + Skin;
+            for (float along = lower + inset; along <= upper - inset; along += Spacing)
+            {
+                var x = acrossX ? new Vector3(end - inset, lo.max.y, along) : new Vector3(along, lo.max.y, end - inset);
+                var y = acrossX ? new Vector3(start + inset, hi.max.y, along) : new Vector3(along, hi.max.y, start + inset);
+                Vector3 from, to; Collider support;
+                if (StationaryStand(x, out from, out support) && support == first &&
+                    StationaryStand(y, out to, out support) && support == second &&
+                    Segment(from, to) && Segment(to, from)) return true;
+            }
+            return false;
+        }
         public bool SharesCurrentSupport(Vector3 target)
         {
             if (chef == null || chef.GroundCollider == null || Mathf.Abs(target.y - Position.y) > 1.5f) return false;

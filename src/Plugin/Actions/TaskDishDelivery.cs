@@ -10,11 +10,12 @@ namespace SousChef.Plugin.Actions
         partial void RegisterDishDelivery() { Register("deliver_completed_dishes", DishDeliveryAvailable, DeliverCompletedDishes); }
 
         // A moving support can invalidate the broad route catalogue every
-        // frame. Allow the directed navigator to try an unclassified window.
+        // frame. Try a directed route to an unclassified window, or across
+        // a verified walkway to the other chef's floor.
         // Never override a completed search or native scoring and press checks.
         private bool TryServingRoute(GameObject target)
         { return target.GetComponent<ServerPlateStation>() != null && (Reachable(target) || Coordinated && !botSearchComplete &&
-            (Area == null || !Area.OtherSide(target))); }
+            (Area == null || !Area.OtherSide(target) || Area.HasWalkway && Area.Peer.OwnSide(target))); }
 
         private bool DishDeliveryAvailable()
         {

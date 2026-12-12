@@ -789,6 +789,13 @@ internal static class Program
         var physics = w.Ready();
         Check(physics.Segment(floor, basket) && physics.Segment(basket, floor),
             "the native round contact connects the two banks of the balloon seam");
+        Check(physics.HasWalkway(boxes[1]), "the occupied floors have a usable crossing despite an incomplete map");
+        var originalOverlap = Physics.Overlap;
+        var wall = new GameObject("closed railing").Add(new BoxCollider());
+        Physics.Overlap = (low, high, r) => low.x > 15 && low.x < 16.6f ?
+            new Collider[] { wall } : originalOverlap(low, high, r);
+        Check(!physics.HasWalkway(boxes[1]), "adjacent floor bounds cannot establish a crossing through a railing");
+        Physics.Overlap = originalOverlap;
         Vector3 point; Collider support;
         Check(!physics.StationaryStand(new Vector3(15.8f, 0, -3.6f), out point, out support),
             "crossing contact does not make the middle of the seam a standing destination");
