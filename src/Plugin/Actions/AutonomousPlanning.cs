@@ -246,21 +246,11 @@ namespace SousChef.Plugin.Actions
                 // A blocked cook holding a portion may be waiting on the
                 // other side's plate or appliance. Release only that exact
                 // portion here, never preempt a productive carrying trip.
-                if (dutiesOnly && !courier && ActionObservations.Held(actor) != null)
+                var held = ActionObservations.Held(actor);
+                if (dutiesOnly && !courier && held != null)
                 {
-                    var transfer = OfferExchange(orders);
+                    var transfer = OfferExchange(orders) ?? BlockedRelay(orders, current, held);
                     if (transfer != null) choices.Add(transfer);
-                    // Splitting up during a pickup can strand the supplier
-                    // with exactly what a waiting cook needs. Only volunteer
-                    // the item in hand, after both cooks have stopped work.
-                    else if (Area != null && Area.Divided && current != null && current.CanMeetPartner)
-                        foreach (var order in orders)
-                        {
-                            var lead = ActiveAssembly?.Invoke(order.Id);
-                            if (lead == null || !lead.CanMeetPartner) continue;
-                            var pass = Relay(order, lead, true, ActionObservations.Held(actor));
-                            if (pass != null) choices.Add(pass);
-                        }
                     return choices;
                 }
                 GameObject window;
@@ -285,14 +275,8 @@ namespace SousChef.Plugin.Actions
                 }
                 if (dutiesOnly)
                 {
-                    // A chef blocked on an ingredient can be the only one who
-                    // can supply the other board. Do not wait for a timeout.
-                    if (current != null && current.assembly != null && current.assembly.Waiting != null &&
-                        current.assembly.Order.Live && !current.ProtectingBatch())
-                    {
-                        var handoff = Relay(current.assembly.Order, current, false);
-                        if (handoff != null) choices.Add(handoff);
-                    }
+                    var handoff = BlockedRelay(orders, current, null);
+                    if (handoff != null) choices.Add(handoff);
                     return choices;
                 }
                 var burnt = BurntSource();

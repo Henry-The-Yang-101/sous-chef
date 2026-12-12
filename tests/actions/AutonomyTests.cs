@@ -13,6 +13,7 @@ internal static partial class Program
         DirectedPreparationRoutes();
         DividedKitchen();
         AssignedRelay();
+        PrioritizeActivePlate();
         SharedBoard();
         ExchangeCounters();
         MovingExchange();
@@ -398,6 +399,44 @@ internal static partial class Program
         Check(!planner.Choices(w.Chef, orders, assigned, false).Any(c => c.Support != null),
             "an addition on the lead chef's actual plate retires the relay without a second dispense");
         w.Tasks.Cancel("test");
+    }
+
+    private static void PrioritizeActivePlate()
+    {
+        var w = new World();
+        var blockedPlate = AssemblyPlate(w, w.Delivery());
+        var activePlate = AssemblyPlate(w, w.Delivery());
+        var apple = w.Delivery();
+        var pear = w.Delivery();
+        apple.Add(new Pickup()); pear.Add(new Pickup());
+        apple.Add(new PickupItemSpawner { m_itemPrefab = AssemblyRawPrefab(w, "apple") });
+        pear.Add(new PickupItemSpawner { m_itemPrefab = AssemblyRawPrefab(w, "pear") });
+        var blocked = AssemblyJob(w, new[] { blockedPlate }, new GameObject[0], Leaf("apple"));
+        var tickets = AssemblyOrders.Observe().Single().Controller.m_activeOrders;
+        tickets.Add(new OrderController.ServerOrderData { ID = new OrderController.OrderID { m_id = 8 }, Remaining = 110,
+            RecipeListEntry = new RecipeList.Entry { m_order = new OrderDefinitionNode { name = "pear", Node = Recipe(Leaf("pear")) } } });
+        var orders = AssemblyOrders.Observe();
+        StartAssembly(w, blocked); w.Tick(.1f);
+        var request = new TaskRequest { Action = "assemble_dish", Assembly = new AssemblyRequest { Order = orders[1].Id } };
+        request.Assembly.Bases.Add(w.Navigation.RegisterItem(activePlate));
+        var lead = new TaskActions(w.Navigation, w.Skills, _ => { }, () => { });
+        Check(lead.Start(w.Chef, 2, new ControlCommand { Id = "peer", Operation = "task", Task = request }) == null,
+            "the other chef owns a distinct ticket and plate");
+        var area = new KitchenAccess { Player = 1 };
+        area.Peer = new KitchenAccess { Player = 2, Peer = area };
+        area.UpdateRoutes(w.Chef.GroundCollider, new[] { w.Target, apple, pear }, true, 0);
+        var window = UnityEngine.Object.FindObjectsOfType<ServerPlateStation>().Single().gameObject;
+        area.Peer.UpdateRoutes(new GameObject("other floor").Add(new BoxCollider()), new[] { window }, true, 0);
+        var planner = new TaskActions(w.Navigation, w.Skills, _ => { }, () => { }) {
+            Area = area, Coordinated = true, ActiveAssembly = id => id == orders[1].Id ? lead : null };
+        var assigned = new HashSet<string> { orders[1].Id };
+        var rescue = planner.Choices(w.Chef, orders, assigned, true, w.Tasks).Single();
+        Check(rescue.Target == pear && rescue.Support == orders[1],
+            "a blocked supplier sends the ingredient for the active plate before departing on a different order");
+        var choices = planner.Choices(w.Chef, orders, assigned, false).Where(c => c.Support != null).ToList();
+        Check(choices.Count == 2 && KitchenDispatch.Select(choices)[0].Target == pear,
+            "a speculative portion does not displace a dependency of the active assembly");
+        lead.Cancel("test"); w.Tasks.Cancel("test");
     }
 
     private static TaskRequest CookingBatch(World w, out GameObject burner, out GameObject pan, out ServerCookingHandler handler,

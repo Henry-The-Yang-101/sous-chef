@@ -201,6 +201,24 @@ namespace SousChef.Plugin.Actions
             return null;
         }
 
+        // If two orders share a component, the cook can incorporate it
+        // into either plate. Send the next ingredient for the plate they
+        // are actually making before volunteering another recipe's work.
+        private KitchenChoice BlockedRelay(List<AssemblyOrder> orders, TaskActions current, GameObject held)
+        {
+            if (Area == null || !Area.Divided || current?.assembly?.Waiting == null ||
+                !current.assembly.Order.Live || !current.CanMeetPartner) return null;
+            foreach (var order in orders)
+            {
+                var lead = ActiveAssembly?.Invoke(order.Id);
+                if (lead == null || held != null && !lead.CanMeetPartner) continue;
+                var pass = Relay(order, lead, true, held);
+                if (pass != null) return pass;
+            }
+            // Never interrupt an occupied carrier for a different pickup.
+            return held == null ? Relay(current.assembly.Order, current, false) : null;
+        }
+
         private KitchenChoice Relay(AssemblyOrder order, TaskActions lead, bool teammate, GameObject requiredItem = null)
         {
             if (Area == null || Area.Peer == null) return null;
@@ -210,6 +228,7 @@ namespace SousChef.Plugin.Actions
             if (!Area.Divided) return teammate ? SharedPreparation(order, lead) : null;
             foreach (var need in lead.AssemblyNeeds(forRelay: true))
             {
+                if (teammate && lead.chef != chef && AssemblyPreparation.Produces(ActionObservations.Held(lead.chef), need.Goal)) continue;
                 var consumer = teammate ? Area.Peer : Consumer(need.Stage);
                 if (consumer == null) continue;
                 foreach (var entry in inventory.Items)
@@ -258,7 +277,7 @@ namespace SousChef.Plugin.Actions
                     // chef chase a moving ingredient and starts a pass loop.
                     if (existing != null && existing.Item.GetComponent<WorkableItem>() == null &&
                         (consumer.OwnSide(existing.Source) || !prepare && chop)) continue;
-                    return IngredientJob(order, need, entry, source.Source, prepare, teammate || prepare ? 2 : 3,
+                    return IngredientJob(order, need, entry, source.Source, prepare, teammate ? 2 : 3,
                         prepare ? "return_prepared_ingredient" : chop ? "pass_to_chopping_board" : "pass_to_processor");
                 }
             }
