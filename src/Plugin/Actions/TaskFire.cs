@@ -13,6 +13,23 @@ namespace SousChef.Plugin.Actions
             foreach (ServerFlammable fire in ServerFlammable.GetAllOnFire()) if (fire != null && fire.OnFire()) return true;
             return false;
         }
+        // In autonomous mode the equipment and a valid operating stance
+        // must both be reachable. Otherwise the chef repeatedly picks up and
+        // returns the same extinguisher while the fire is on a remote floor.
+        private LogisticsItem ReachableFireTool()
+        {
+            LogisticsItem tool = null;
+            foreach (var fire in ServerFlammable.GetAllOnFire())
+            {
+                if (fire == null || !fire.OnFire()) continue;
+                if (tool == null) tool = SprayTool<ServerFireExtinguishSpray>();
+                if (tool == null || Foreign(tool.Item) || Foreign(tool.Source)) return null;
+                Vector3 stance;
+                if (SprayStance(tool.Item, fire.gameObject, out stance)) return tool;
+            }
+            return null;
+        }
+
         private IEnumerable<TaskStep> PutOutFire()
         {
             while (MoreRequested)

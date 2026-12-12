@@ -66,7 +66,7 @@ namespace SousChef.Plugin.Actions
                 if (!job.Offer.Ready || !job.Offer.Feasible && quickest[job.Key].Feasible) continue;
                 bool conflict = false;
                 for (int i = 0; i < seat; i++)
-                    if (current[i] != null && (current[i].Key == job.Key || job.Target != null && current[i].Target == job.Target))
+                    if (current[i] != null && job.Conflicts(current[i]))
                     { conflict = true; break; }
                 if (conflict) continue;
                 current[seat] = job;

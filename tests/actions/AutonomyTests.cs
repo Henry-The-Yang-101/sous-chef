@@ -15,6 +15,8 @@ internal static partial class Program
         SharedBoard();
         ExchangeCounters();
         RemotePlating();
+        HeatAccessTransfer();
+        IdleCargo();
         LatePreparationBase();
         var w = new World();
         var plate = AssemblyPlate(w, w.Delivery());
@@ -146,6 +148,12 @@ internal static partial class Program
         fast.Target = slow.Target = second.Target = nearby.Target = station;
         selected = KitchenDispatch.Select(left, right);
         Check(selected[0] == fast && selected[1] == null, "two seats cannot dispatch to the same resource");
+        nearby.Target = new GameObject("pickup surface");
+        nearby.Exchange = new KitchenExchange { Counter = station };
+        selected = KitchenDispatch.Select(left, right);
+        Check(selected[0] == fast && selected[1] == null,
+            "a transfer owns its destination counter even when its first target is the pickup");
+        nearby.Target = station; nearby.Exchange = null;
         fast.Interrupts = true;
         selected = KitchenDispatch.Select(left, right);
         Check(selected[0] == null && selected[1] == slow, "prefer an idle seat over interrupting a teammate");
@@ -291,6 +299,60 @@ internal static partial class Program
         Check(!planner.Choices(w.Chef, orders, assigned, false).Any(c => c.Support != null),
             "an addition on the lead chef's actual plate retires the relay without a second dispense");
         w.Tasks.Cancel("test");
+    }
+
+    private static void HeatAccessTransfer()
+    {
+        var w = new World();
+        var burner = w.Delivery(); burner.Add(new Pickup()); burner.Add(new ServerCookingStation());
+        var plate = AssemblyPlate(w, w.Delivery());
+        var pan = new GameObject("batch"); pan.Add(new Pickup()); pan.Add(new PhysicalAttachment());
+        pan.Add(new ServerIngredientContainer()).Contents.Add(Leaf("grain"));
+        var step = new CookingStepData { m_uID = 11 };
+        pan.Add(new CookingHandler { m_cookingType = step }); pan.Add(new CookableContainer());
+        var handler = pan.Add(new ServerCookingHandler()); pan.Add(new ProcessorComposition { Step = step });
+        burner.GetComponent<ServerAttachStation>().Item = pan;
+        var goal = new CookedCompositeAssembledNode { m_composition = new[] { Leaf("grain") }, m_cookingStep = step,
+            m_progress = CookedCompositeOrderNode.CookingProgress.Cooked };
+        var request = AssemblyJob(w, new[] { plate }, new GameObject[0], goal);
+        request.Assembly.Equipment.Add(w.Navigation.RegisterItem(pan));
+        request.Assembly.Equipment.Add(w.IdOf(burner));
+        var area = new KitchenAccess { Player = 1 };
+        area.Peer = new KitchenAccess { Player = 2, Peer = area };
+        var remote = new GameObject("peer").Add(new BoxCollider());
+        area.UpdateRoutes(w.Chef.GroundCollider, new[] { w.Target }, false, 1);
+        area.Peer.UpdateRoutes(remote, new[] { burner }, true, 1);
+        w.Tasks.Area = area; w.Tasks.Coordinated = true;
+        StartAssembly(w, request);
+        w.Tick();
+        Check(w.Tasks.ProtectingBatch(), "the cook owns the active vessel");
+        handler.m_ServerData.m_cookingState = ProcessingState.Completed;
+        Check(!w.Tasks.ProtectingBatch(true), "an incomplete route catalogue cannot surrender a hot batch");
+        area.UpdateRoutes(w.Chef.GroundCollider, new[] { w.Target }, true, 2);
+        Check(w.Tasks.ProtectingBatch(true), "a finished batch becomes transferable after its processor moves out of reach");
+        area.UpdateRoutes(w.Chef.GroundCollider, new[] { burner }, true, 3);
+        Check(!w.Tasks.ProtectingBatch(true), "a recovered route keeps the original cook");
+        w.Tasks.Cancel("test");
+    }
+
+    private static void IdleCargo()
+    {
+        var w = new World();
+        var food = w.Ingredient("surplus");
+        food.Add(new PhysicalAttachment()); food.Add(new Pickup());
+        var surface = w.Delivery(); w.Hold(food);
+        w.Tasks.Coordinated = true;
+        var orders = new List<AssemblyOrder>();
+        var job = w.Tasks.Choices(w.Chef, orders, new HashSet<string>(), false).Single();
+        Check(job.Exchange?.Storage == true && job.Exchange.Counter == surface && job.Exchange.Item == food,
+            "a chef returning to idle frees their hands on a stable counter");
+        w.Tasks.ConfigureExchange(job.Exchange);
+        Check(w.Tasks.Start(w.Chef, 1, new ControlCommand { Operation = "task", Id = "store", Task = job.Request }) == null,
+            "idle storage accepts the observed cargo");
+        DriveAssembly(w);
+        Check(w.Tasks.Run.State == "succeeded" && ActionObservations.Occupant(surface) == food &&
+            !w.Tasks.Choices(w.Chef, orders, new HashSet<string>(), false).Any(),
+            "storage preserves the exact item and does not trigger a pickup loop");
     }
 
     private static void RemotePlating()

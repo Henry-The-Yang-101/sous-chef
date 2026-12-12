@@ -93,6 +93,10 @@ namespace SousChef.Plugin.Actions
         {
             return Divided && !OwnSide(target) && (Peer.OwnSide(target) || !OnSupport(target) && Peer.OnSupport(target));
         }
+        internal bool ExclusiveToPeer(GameObject target)
+        {
+            return Peer != null && complete && Peer.OwnSide(target) && !OwnSide(target);
+        }
         internal bool Shared(GameObject target) { return Peer != null && OwnSide(target) && Peer.OwnSide(target); }
         internal bool HasProcessor(AssemblySchedule.Stage stage) { return stage.Mixing ? hasMixer : hasCooker; }
         internal bool Divided
@@ -155,7 +159,12 @@ namespace SousChef.Plugin.Actions
                 {
                     if (!entry.Supply || entry.IngredientId == null || !AssemblyPreparation.Produces(entry.Item, need.Goal)) continue;
                     bool chop = entry.Item.GetComponent<WorkableItem>() != null;
-                    var board = !chop || consumer.HasBoard ? consumer : consumer.Peer;
+                    // When the supplier has a local board and the consumer
+                    // cannot get this ingredient, send it already prepared.
+                    // This frees the receiving chef to tend the processor.
+                    bool localPrep = chop && Area != consumer && Area.HasBoard &&
+                        !consumer.OwnSide(entry.Source) && Area.OwnSide(entry.Source);
+                    var board = localPrep ? Area : !chop || consumer.HasBoard ? consumer : consumer.Peer;
                     if (chop && !board.HasBoard) continue;
                     bool prepare = Area == board && board != consumer;
                     if (!prepare && (Area == board || board.OwnSide(entry.Source))) continue;

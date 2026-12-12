@@ -10,6 +10,7 @@ namespace SousChef.Plugin.Actions
     {
         internal GameObject Item, Source, Counter, PlateSource;
         internal AssemblyOrder Order;
+        internal bool Storage { get { return Order == null; } }
         internal AssembledDefinitionNode Contents;
         internal AssemblySchedule.Stage Processing;
     }
@@ -18,13 +19,30 @@ namespace SousChef.Plugin.Actions
     {
         private KitchenExchange exchange;
         private const string ExchangeAction = "stage_for_teammate";
+        private const string StorageAction = "stage_held_item";
 
         // Register only on the internal executor that was assigned this
         // exact exchange. This is never a network command or a manual option.
         internal void ConfigureExchange(KitchenExchange transfer)
         {
             exchange = transfer;
-            Register(ExchangeAction, CanExchange, StageForTeammate);
+            Register(transfer.Storage ? StorageAction : ExchangeAction, CanExchange, StageForTeammate);
+        }
+
+        // A cancelled ticket or an unexpected catch can leave the receiver
+        // unable to collect the next pass. Never fetch cargo solely to park
+        // it. Prefer returning empty cookware, then an ordinary stable counter.
+        private KitchenChoice OfferStorage()
+        {
+            var held = ActionObservations.Held(chef);
+            if (held == null || Foreign(held)) return null;
+            var destination = ReturnStation(held, navigation.Targets(), Foreign) ?? Parking(held);
+            // Only loose food can use the checked drop fallback. Keep tools,
+            // plates and loaded vessels in hand until a surface is available.
+            if (destination == null && held.GetComponent<IngredientPropertiesComponent>() == null) return null;
+            var choice = Duty(StorageAction, destination, 4);
+            choice.Exchange = new KitchenExchange { Item = held, Counter = destination };
+            return choice;
         }
 
         private bool NeedsPeer(AssemblySchedule.Stage stage, GameObject plateSource = null)
@@ -113,11 +131,16 @@ namespace SousChef.Plugin.Actions
 
         private bool CanExchange()
         {
-            return Coordinated && exchange != null && exchange.Order.Live &&
-                NeedsPeer(exchange.Processing, exchange.PlateSource) &&
-                exchange.Item != null && !Foreign(exchange.Item) && Area.Shared(exchange.Counter) &&
-                RecipeProof.Equal(RecipeProof.Composition(exchange.Item), exchange.Contents) &&
-                ActionObservations.Occupant(exchange.Counter) == null && CanDeliver(exchange.Item, exchange.Counter);
+            if (!Coordinated || exchange == null || exchange.Item == null || Foreign(exchange.Item)) return false;
+            if (exchange.Storage)
+            {
+                if (ActionObservations.Held(chef) != exchange.Item) return false;
+                if (exchange.Counter == null) return exchange.Item.GetComponent<IngredientPropertiesComponent>() != null;
+            }
+            else if (!exchange.Order.Live || !NeedsPeer(exchange.Processing, exchange.PlateSource) ||
+                !Area.Shared(exchange.Counter) || !RecipeProof.Equal(RecipeProof.Composition(exchange.Item), exchange.Contents))
+                return false;
+            return ActionObservations.Occupant(exchange.Counter) == null && CanDeliver(exchange.Item, exchange.Counter);
         }
 
         private IEnumerable<TaskStep> StageForTeammate()
@@ -132,6 +155,13 @@ namespace SousChef.Plugin.Actions
                 yield return pickup;
             }
             if (!CanExchange() || ActionObservations.Held(chef) != exchange.Item) yield break;
+            if (exchange.Storage && exchange.Counter == null)
+            {
+                var drop = DropCargo(exchange.Item);
+                yield return drop;
+                if (drop.Succeeded) completed++;
+                yield break;
+            }
             var place = Do("place_at", exchange.Counter);
             place.BeforePress = () => CanExchange() && ActionObservations.Held(chef) == exchange.Item;
             place.AbandonBeforePress = () => !place.BeforePress();

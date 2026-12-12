@@ -282,6 +282,11 @@ namespace SousChef.Plugin.Control
                         Yield(cook, "support_ticket_expired");
                         continue;
                     }
+                    else if (task.CanReassign && task.ProtectingBatch(strandedOnly: true))
+                    {
+                        Yield(cook, "processor_access_moved_to_peer");
+                        continue;
+                    }
                     else if (partners.Covers(cook.Choice.Key) && task.CanReassign && !task.ProtectingBatch())
                     {
                         Yield(cook, "partner_covering_ticket");

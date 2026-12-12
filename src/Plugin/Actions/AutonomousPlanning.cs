@@ -17,6 +17,17 @@ namespace SousChef.Plugin.Actions
         public KitchenExchange Exchange;
         public string Key { get { return Support != null ? "prep_" + Support.Id : Request.Assembly == null ? Request.Action : Request.Assembly.Order; } }
         public GameObject Target;
+
+        private bool Uses(GameObject item)
+        {
+            return item != null && (Target == item || Exchange != null &&
+                (Exchange.Counter == item || Exchange.Item == item));
+        }
+        internal bool Conflicts(KitchenChoice other)
+        {
+            return Key == other.Key || Uses(other.Target) || other.Exchange != null &&
+                (Uses(other.Exchange.Counter) || Uses(other.Exchange.Item));
+        }
     }
 
     internal sealed partial class TaskActions
@@ -58,13 +69,22 @@ namespace SousChef.Plugin.Actions
                 item == ActionObservations.Held(chef) || Owns(item);
         }
 
-        internal bool ProtectingBatch()
+        internal bool ProtectingBatch(bool strandedOnly = false)
         {
             if (assembly == null) return false;
             foreach (var stage in assembly.Stages)
-                if (stage.Processing && stage.Vessel != null && !LogisticsInventory.Empty(stage.Vessel) && !TaskNative.Burnt(stage.Vessel))
-                    foreach (var station in assembly.Equipment)
-                        if (TaskNative.Equipment(station) && ActionObservations.Occupant(station) == stage.Vessel) return true;
+            {
+                if (!stage.Processing || stage.Vessel == null || LogisticsInventory.Empty(stage.Vessel) || TaskNative.Burnt(stage.Vessel)) continue;
+                foreach (var station in assembly.Equipment)
+                {
+                    if (!TaskNative.Equipment(station) || ActionObservations.Occupant(station) != stage.Vessel) continue;
+                    if (!strandedOnly) return true;
+                    // A platform may separate the cook from an already loaded
+                    // processor. Release ownership only with positive access
+                    // for the peer and a finished batch ready to be rescued.
+                    if (Area != null && Area.ExclusiveToPeer(station) && TaskNative.Ready(stage.Vessel, stage.Mixing)) return true;
+                }
+            }
             return false;
         }
 
@@ -194,7 +214,8 @@ namespace SousChef.Plugin.Actions
                     if (transfer != null) choices.Add(transfer);
                     return choices;
                 }
-                if (FireAvailable()) choices.Add(Duty("put_out_fire", null, 0, 0));
+                var extinguisher = ReachableFireTool();
+                if (extinguisher != null) choices.Add(Duty("put_out_fire", extinguisher.Source, 0, 0));
                 var ready = ProcessingStation(true, true);
                 if (ready != null)
                     choices.Add(Duty("monitor_equipment", ready, 0, TaskNative.Remaining(ActionObservations.Receiver(ready), TaskNative.IsMixer(ready), true)));
@@ -248,6 +269,11 @@ namespace SousChef.Plugin.Actions
                     }
                     var relay = Relay(order, taken ? ActiveAssembly?.Invoke(order.Id) : this, taken);
                     if (relay != null) choices.Add(relay);
+                }
+                if (choices.Count == 0)
+                {
+                    var storage = OfferStorage();
+                    if (storage != null) choices.Add(storage);
                 }
                 return choices;
             }
