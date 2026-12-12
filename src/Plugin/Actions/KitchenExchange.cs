@@ -142,9 +142,25 @@ namespace SousChef.Plugin.Actions
                 if (exchange.Counter == null) return exchange.Item.GetComponent<IngredientPropertiesComponent>() != null;
             }
             else if (!exchange.Order.Live || !NeedsPeer(exchange.Processing, exchange.PlateSource) ||
-                Area.TimeToPeer(exchange.Counter) == float.MaxValue || !RecipeProof.Equal(RecipeProof.Composition(exchange.Item), exchange.Contents))
+                Area.TimeToPeer(exchange.Counter) == float.MaxValue || !RecipeProof.Equal(RecipeProof.Composition(exchange.Item), exchange.Contents) ||
+                assembly != null && AssemblyHeatDue(true))
                 return false;
             return ActionObservations.Occupant(exchange.Counter) == null && CanDeliver(exchange.Item, exchange.Counter);
+        }
+
+        // A departure can fall entirely within a cooking interval. Keep the
+        // original assembly and its reservations alive. Budget the pickup,
+        // placement and return to every hot batch just as for a recipe step.
+        // Once walking, CanExchange checks the live return deadline without
+        // charging again for an outward leg that is already in progress.
+        private KitchenExchange ExchangeWhileCooking()
+        {
+            if (!Coordinated || Area == null || !Area.Divided || Area.HasWindow || !Area.Peer.HasWindow ||
+                ActionObservations.Held(chef) != null || !ProtectingBatch() || AssemblyHeatDue(true)) return null;
+            var job = OfferExchange(AssemblyOrders.Observe());
+            if (job == null || job.Offer.PassiveSeconds <= 0 || job.Exchange.Item.GetComponent<ServerPlate>() == null ||
+                Owns(job.Exchange.Item) || AssemblyTripDeadline(job.Exchange.Source, job.Exchange.Counter) != null) return null;
+            return job.Exchange;
         }
 
         private IEnumerable<TaskStep> StageForTeammate()
@@ -171,7 +187,12 @@ namespace SousChef.Plugin.Actions
             place.AbandonBeforePress = () => !place.BeforePress();
             place.ReplanOnBlock = true;
             yield return place;
-            if (place.Succeeded && ActionObservations.Occupant(exchange.Counter) == exchange.Item) completed++;
+            if (place.Succeeded && ActionObservations.Occupant(exchange.Counter) == exchange.Item)
+            {
+                ownedFood.Remove(exchange.Item);
+                if (assembly == null) completed++;
+                else assembly.Record("shipment_verified", assembly.Root, exchange.Item, exchange.Counter);
+            }
         }
     }
 }

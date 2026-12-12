@@ -17,6 +17,7 @@ internal static partial class Program
         MovingExchange();
         RemotePlating();
         HeatAccessTransfer();
+        TimedShipment();
         IdleCargo();
         LatePreparationBase();
         var w = new World();
@@ -310,22 +311,28 @@ internal static partial class Program
         w.Tasks.Cancel("test");
     }
 
-    private static void HeatAccessTransfer()
+    private static TaskRequest CookingBatch(World w, out GameObject burner, out GameObject pan, out ServerCookingHandler handler)
     {
-        var w = new World();
-        var burner = w.Delivery(); burner.Add(new Pickup()); burner.Add(new ServerCookingStation());
+        burner = w.Delivery(); burner.Add(new Pickup()); burner.Add(new ServerCookingStation());
         var plate = AssemblyPlate(w, w.Delivery());
-        var pan = new GameObject("batch"); pan.Add(new Pickup()); pan.Add(new PhysicalAttachment());
+        pan = new GameObject("batch"); pan.Add(new Pickup()); pan.Add(new PhysicalAttachment());
         pan.Add(new ServerIngredientContainer()).Contents.Add(Leaf("grain"));
         var step = new CookingStepData { m_uID = 11 };
         pan.Add(new CookingHandler { m_cookingType = step }); pan.Add(new CookableContainer());
-        var handler = pan.Add(new ServerCookingHandler()); pan.Add(new ProcessorComposition { Step = step });
+        handler = pan.Add(new ServerCookingHandler()); pan.Add(new ProcessorComposition { Step = step });
         burner.GetComponent<ServerAttachStation>().Item = pan;
         var goal = new CookedCompositeAssembledNode { m_composition = new[] { Leaf("grain") }, m_cookingStep = step,
             m_progress = CookedCompositeOrderNode.CookingProgress.Cooked };
         var request = AssemblyJob(w, new[] { plate }, new GameObject[0], goal);
         request.Assembly.Equipment.Add(w.Navigation.RegisterItem(pan));
         request.Assembly.Equipment.Add(w.IdOf(burner));
+        return request;
+    }
+
+    private static void HeatAccessTransfer()
+    {
+        var w = new World();
+        var request = CookingBatch(w, out var burner, out _, out var handler);
         var area = new KitchenAccess { Player = 1 };
         area.Peer = new KitchenAccess { Player = 2, Peer = area };
         var remote = new GameObject("peer").Add(new BoxCollider());
@@ -342,6 +349,45 @@ internal static partial class Program
         area.UpdateRoutes(w.Chef.GroundCollider, new[] { burner }, true, 3);
         Check(!w.Tasks.ProtectingBatch(true), "a recovered route keeps the original cook");
         w.Tasks.Cancel("test");
+    }
+
+    private static void TimedShipment()
+    {
+        foreach (bool imminent in new[] { false, true })
+        {
+            var w = new World();
+            var holder = w.Delivery();
+            var finished = AssemblyPlate(w, holder, Leaf("salad"));
+            var boat = w.Delivery();
+            boat.Add(new DynamicGridLocation { AccessGridManager = boat.Add(new QuadGridManager { Station = boat }) });
+            var request = CookingBatch(w, out var burner, out var pan, out var handler);
+            handler.m_ServerData.m_cookingState = ProcessingState.Progressing;
+            handler.m_ServerData.m_cookingProgress = imminent ? handler.AccessCookingTime - 1 : 0;
+            AssemblyOrders.Observe()[0].Controller.m_activeOrders.Add(new OrderController.ServerOrderData {
+                ID = new OrderController.OrderID { m_id = 8 }, Remaining = 50,
+                RecipeListEntry = new RecipeList.Entry { m_order = new OrderDefinitionNode { name = "salad", Node = Recipe(Leaf("salad")) } }
+            });
+            var window = UnityEngine.Object.FindObjectsOfType<ServerPlateStation>().Single().gameObject;
+            var area = new KitchenAccess { Player = 1 };
+            area.Peer = new KitchenAccess { Player = 2, Peer = area };
+            var remote = new GameObject("peer").Add(new BoxCollider());
+            var dock = boat.transform.position;
+            area.UpdateRoutes(w.Chef.GroundCollider, new[] { burner, holder, boat }, true, 1);
+            boat.transform.position = dock + new Vector3(5,0,0);
+            area.UpdateRoutes(w.Chef.GroundCollider, new[] { burner, holder }, true, 3);
+            area.Peer.UpdateRoutes(remote, new[] { window, boat }, true, 3);
+            boat.transform.position = dock;
+            area.Peer.UpdateRoutes(remote, new[] { window }, true, 5);
+            area.UpdateRoutes(w.Chef.GroundCollider, new[] { burner, holder, boat }, true, 5);
+            w.Tasks.Area = area; w.Tasks.Coordinated = true;
+            StartAssembly(w, request);
+            DriveAssembly(w, 36);
+            Check(w.Tasks.Run.Running && w.Tasks.Reserves(pan) && !w.Tasks.Reserves(finished),
+                "a side trip never completes the open assembly or leaves a shipped plate reserved");
+            Check(ActionObservations.Occupant(imminent ? holder : boat) == finished,
+                imminent ? "imminent food prevents a shipment" : "a verified departure can fit within unattended cooking time");
+            w.Tasks.Cancel("test");
+        }
     }
 
     private static void IdleCargo()

@@ -181,7 +181,19 @@ namespace SousChef.Plugin.Actions
                     }
                 }
                 var job = SelectAssemblyWork();
-                if (job == null) { yield return AssemblyWait(assembly.Waiting ?? (plate == null ? "waiting_for_assigned_base" : "waiting_for_assembly_dependency")); continue; }
+                if (job == null)
+                {
+                    exchange = ExchangeWhileCooking();
+                    if (exchange == null)
+                        yield return AssemblyWait(assembly.Waiting ?? (plate == null ? "waiting_for_assigned_base" : "waiting_for_assembly_dependency"));
+                    else
+                    {
+                        assembly.Record("send_during_cooking", assembly.Root, exchange.Item, exchange.Counter);
+                        try { foreach (var next in StageForTeammate()) yield return next; }
+                        finally { exchange = null; }
+                    }
+                    continue;
+                }
                 assembly.Waiting = null;
                 foreach (var next in ExecuteAssembly(job)) yield return next;
             }

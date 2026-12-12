@@ -359,13 +359,12 @@ namespace SousChef.Plugin.Actions
         }
         private AssemblyJob AssemblyTripDeadline(AssemblyJob planned)
         {
-            var destination = planned.Destination;
-            if (planned.Operation == "pick_component")
-            {
-                var source = AssemblyEntry(planned.Source);
-                if (source == null) return null;
-                destination = source.Source;
-            }
+            if (planned.Operation != "pick_component") return AssemblyTripDeadline(planned.Destination, null);
+            var source = AssemblyEntry(planned.Source);
+            return source == null ? null : AssemblyTripDeadline(source.Source, Coordinated ? planned.Destination : null);
+        }
+        private AssemblyJob AssemblyTripDeadline(GameObject destination, GameObject transfer)
+        {
             float distance = inventory.DistanceTo(destination);
             if (ActionObservations.CanPickUp(chef, destination)) distance = 0;
             // Budget both the outward trip and a return through the current
@@ -375,9 +374,9 @@ namespace SousChef.Plugin.Actions
                 2 * distance / Math.Max(.1f, chef.Movement.RunSpeed);
             // Picking up the next component commits both hands. Include the
             // onward trip and transfer before leaving a running processor.
-            if (Coordinated && planned.Operation == "pick_component")
+            if (transfer != null)
             {
-                float onward = inventory.DistanceTo(planned.Destination);
+                float onward = inventory.DistanceTo(transfer);
                 trip += onward == Single.MaxValue ? Single.PositiveInfinity :
                     2 * onward / Math.Max(.1f, chef.Movement.RunSpeed) + 1;
             }
