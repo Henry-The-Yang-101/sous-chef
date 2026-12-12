@@ -627,6 +627,46 @@ internal static class Program
         Time.deltaTime=Time.unscaledDeltaTime=1; Time.realtimeSinceStartup += 1; navigation.Tick(w.Chef);
         Check(navigation.Action.Reason == "unsafe_update_interval" && w.LastMilliseconds == 0,"excessive update stall emits no new movement");
     }
+    private static void ContactExit()
+    {
+        var w = new World();
+        w.AddFloor((x,z) => x < 1 ? 0 : (float?)null);
+        var wall = new GameObject("moving worktop").Add(new BoxCollider {
+            center = new Vector3(-.65f,.5f,0), size = Vector3.one });
+        w.Colliders.Add(wall);
+        Physics.Overlap = (a,b,r) => a.x-r < wall.bounds.max.x ? new Collider[] {wall} : new Collider[0];
+        Physics.Cast = (a,b,r,d,length) => a.x-r < wall.bounds.max.x ?
+            new[] {new RaycastHit {collider=wall}} : new RaycastHit[0];
+        var physics = w.Ready();
+        var start = physics.Position;
+        var clear = start + Vector3.right * .8f;
+        float depth = .05f;
+        Physics.Penetration = (a,p,q,b,r,s) =>
+        {
+            Physics.PenetrationDirection=Vector3.right;
+            Physics.PenetrationDistance=depth;
+            return b == wall;
+        };
+        Check(!physics.Segment(start, clear), "manual navigation still rejects a worktop overlap");
+        physics.AllowContactExit=true;
+        Check(physics.Segment(start, clear) && physics.Starts().Any(), "a chef pressed into a box can walk out along the separating normal");
+        Check(!physics.Segment(start, start-Vector3.right) && !physics.Segment(start, start+Vector3.forward),
+            "deeper and tangential motions cannot escape a contact");
+        Check(!physics.Segment(start, start+Vector3.right*2), "an outward path still requires continuous floor");
+        Check(!physics.Segment(start-Vector3.right*.05f, clear), "a hypothetical pose cannot reuse a native contact");
+        depth = .15f;
+        Check(!physics.Segment(start,clear),"deep penetration does not permit crossing the wall");
+        depth = .05f;
+        var other = new GameObject("second wall").Add(new BoxCollider());
+        Physics.Cast = (a,b,r,d,length) => new[] {new RaycastHit {collider=other}};
+        Check(!physics.Segment(start,clear), "the entire escape still checks unrelated obstacles");
+        other.gameObject.tag="Hazard";
+        Physics.Overlap = (a,b,r) => new Collider[] {other};
+        Physics.Penetration = (a,p,q,b,r,s) => true;
+        physics = w.Ready(); physics.AllowContactExit=true;
+        Check(!physics.Segment(start,clear), "a hazard does not permit contact recovery");
+    }
+
     private static void PairedTreads()
     {
         var w = new World();
@@ -1595,7 +1635,7 @@ internal static class Program
     }
     private static void Main()
     {
-        WalkingStallRecovery(); StallAvoidanceGeometry(); DoorwayChanges(); CompoundStationSight(); StationConnectorReuse(); FocusedPlanning(); SearchContinuity(); ShallowCeilingContacts(); EquivalentVerticalStarts(); ConveyorSearchContinuity(); CertifiedStart(); IdlePlanningCadence(); NativeArrivalBraking(); NativeFlatMeshSeam(); Portals(); PairedTreads(); CapturedStairCorner(); CapturedFloorCorner(); CapturedPlatformDock(); CapturedConveyorLip(); CapturedBalloonSeam(); CapturedStairContact(); GroundSettling(); ShallowLandingContact(); SupportedAirborneWalking(); StepsAndRamps(); InteriorFlow(); DirectedConveyors(); MovingBoundary(); EmptyHandsBin(); ArrivalMotion(); ApproachFallback(); SlowFrames();
+        ContactExit(); WalkingStallRecovery(); StallAvoidanceGeometry(); DoorwayChanges(); CompoundStationSight(); StationConnectorReuse(); FocusedPlanning(); SearchContinuity(); ShallowCeilingContacts(); EquivalentVerticalStarts(); ConveyorSearchContinuity(); CertifiedStart(); IdlePlanningCadence(); NativeArrivalBraking(); NativeFlatMeshSeam(); Portals(); PairedTreads(); CapturedStairCorner(); CapturedFloorCorner(); CapturedPlatformDock(); CapturedConveyorLip(); CapturedBalloonSeam(); CapturedStairContact(); GroundSettling(); ShallowLandingContact(); SupportedAirborneWalking(); StepsAndRamps(); InteriorFlow(); DirectedConveyors(); MovingBoundary(); EmptyHandsBin(); ArrivalMotion(); ApproachFallback(); SlowFrames();
         WorkerStartingStateChanges(); LoosePickupBodies(); StationaryThrowStances(); GroundedMovement();
         Console.WriteLine("PASS: " + checks + " navigator integration checks (analytical geometry; not PhysX)");
     }

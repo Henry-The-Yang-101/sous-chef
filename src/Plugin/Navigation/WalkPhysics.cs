@@ -47,6 +47,7 @@ namespace SousChef.Plugin.Navigation
         private float radius, nativeRadius, height, pivotToFoot, lastReconcile, walkingSpeed, stepHeight, bodyContactOffset;
         private float seamRadius, roundedRise, roundedReach;
         public bool TraceEnabled;
+        internal bool AllowContactExit { get; set; }
         public readonly List<object> GeometryChanges = new List<object>();
         public object StartFailures { get; private set; }
         public object Settlement { get; private set; }
@@ -306,9 +307,26 @@ namespace SousChef.Plugin.Navigation
             if (c.isTrigger) return false;
             return (collisionMask & (1 << c.gameObject.layer)) != 0;
         }
-        private bool BlocksWalkingBody(Collider obstacle, float lowestFoot, float highestFoot, float queryBottom, float queryTop)
+        private bool LeavingContact(Collider obstacle, Vector3 departure)
+        {
+            // A moving work surface or a second chef can press the native
+            // capsule into a wall. Only the connector starting at the real
+            // chef may separate from that existing contact. For a convex box,
+            // projection along the separating normal increases monotonically.
+            if (departure.sqrMagnitude < .0001f || !(obstacle is BoxCollider) ||
+                Mathf.Abs(obstacle.transform.up.y) < .9999f || Dangerous(obstacle)) return false;
+            Vector3 normal; float depth;
+            Queries++;
+            return Physics.ComputePenetration(capsule, capsule.transform.position, capsule.transform.rotation,
+                obstacle, obstacle.transform.position, obstacle.transform.rotation, out normal, out depth) &&
+                depth > 0 && depth <= nativeRadius * .5f && Mathf.Abs(normal.y) < .01f &&
+                Vector3.Dot(normal, departure) > departure.magnitude * .25f;
+        }
+        private bool BlocksWalkingBody(Collider obstacle, float lowestFoot, float highestFoot, float queryBottom, float queryTop,
+            Vector3 departure = default(Vector3))
         {
             if (!Blocks(obstacle)) return false;
+            if (LeavingContact(obstacle, departure)) return false;
             // Keep the original native query envelope. Only shallow vertical
             // contact with horizontal, nonhazard boxes can consume one native
             // contact offset (capped at 1 cm) beyond the existing contact Skin.
@@ -468,7 +486,7 @@ namespace SousChef.Plugin.Navigation
             return Stand(guess, out point, out support, clearance, out centre);
         }
         private bool Stand(Vector3 guess, out Vector3 point, out Collider support, float clearance, out RaycastHit hit,
-            float dropDistance = -1, bool bridgeGap = true)
+            float dropDistance = -1, bool bridgeGap = true, Vector3 departure = default(Vector3))
         {
             point = guess; support = null;
             float lift;
@@ -488,7 +506,7 @@ namespace SousChef.Plugin.Navigation
             Vector3 low, high; Capsule(point, out low, out high, clearance);
             int count = Physics.OverlapCapsuleNonAlloc(low, high, clearance, overlaps, ~0, QueryTriggerInteraction.Collide); Queries++;
             if (count == overlaps.Length) { Overflow = true; return false; }
-            for (int i = 0; i < count; i++) if (BlocksWalkingBody(overlaps[i], point.y, point.y, low.y - clearance, high.y + clearance)) return Fail("body_overlap", point, overlaps[i]);
+            for (int i = 0; i < count; i++) if (BlocksWalkingBody(overlaps[i], point.y, point.y, low.y - clearance, high.y + clearance, departure)) return Fail("body_overlap", point, overlaps[i]);
             return true;
         }
         private bool FloorCentreSupported(Vector3 point, Collider support, bool bridgeGap)
@@ -685,6 +703,10 @@ namespace SousChef.Plugin.Navigation
             // Recovery constraints are live routing policy, never cached geometry.
             if (checkFlow && !AvoidsStalledHeadings(from, to)) return false;
             Vector3 previous = from;
+            Vector3 departure = Vector3.zero;
+            if (AllowContactExit && checkFlow && clearance == ContactRadius && chef.GroundCollider != null &&
+                (from - Position).sqrMagnitude < .0001f)
+            { departure = to - from; departure.y = 0; }
             RaycastHit previousGround = new RaycastHit(); bool havePrevious = false;
             IMovingSurface currentSurface = null, priorSurface = null;
             if (checkFlow && initialHistory == 0 && Vector3.Distance(from, Position) < .02f)
@@ -702,7 +724,7 @@ namespace SousChef.Plugin.Navigation
                 // collision: use consistent native clearance along this connector.
                 // Lattice nodes and edges retain padded clearance. The contact skin
                 // is bounded, and every sample still checks support and hazards.
-                if (!Stand(guess, out point, out ground, clearance, out centre)) return false;
+                if (!Stand(guess, out point, out ground, clearance, out centre, departure: departure)) return false;
                 if (!WalkHeight.Connected(guess.y, point.y, StepHeight) || !WalkHeight.Connected(previous.y, point.y, StepHeight))
                     return Fail("support_height", point, ground);
                 bool nativeStep = havePrevious && !ContinuousSupport(previousGround, centre) &&
@@ -736,7 +758,7 @@ namespace SousChef.Plugin.Navigation
                 // Native Steppable collisions can lift the body vertically. Ordinary
                 // ramps cannot: sweep the actual continuous body trajectory, so
                 // a raised endpoint cannot hide a collision at the ramp's side.
-                if (!(nativeStep ? StepSweep(previous, point, clearance) : Sweep(previous, point, clearance))) return false;
+                if (!(nativeStep ? StepSweep(previous, point, clearance) : Sweep(previous, point, clearance, departure))) return false;
                 if (samples != null) samples.Add(new GroundSample { Point = centre.point, Ground = ground });
                 previous = point; previousGround = centre; havePrevious = true;
                 return true;
@@ -830,14 +852,14 @@ namespace SousChef.Plugin.Navigation
             return Sweep(from, raisedFrom, clearance) && Sweep(raisedFrom, raisedTo, clearance) && Sweep(raisedTo, to, clearance);
         }
         private float ContactRadius { get { return Mathf.Max(.01f, nativeRadius - .02f); } }
-        private bool Sweep(Vector3 from, Vector3 to, float clearance)
+        private bool Sweep(Vector3 from, Vector3 to, float clearance, Vector3 departure = default(Vector3))
         {
             Vector3 delta = to - from, low, high; float length = delta.magnitude;
             if (length < .0001f) return true;
             Capsule(from, out low, out high, clearance);
             int count = Physics.CapsuleCastNonAlloc(low, high, clearance, delta / length, hits, length, ~0, QueryTriggerInteraction.Collide); Queries++;
             if (count == hits.Length) { Overflow = true; return false; }
-            for (int i = 0; i < count; i++) if (BlocksWalkingBody(hits[i].collider, Mathf.Min(from.y, to.y), Mathf.Max(from.y, to.y), low.y - clearance + Mathf.Min(0, delta.y), high.y + clearance + Mathf.Max(0, delta.y))) return Fail("body_sweep", from, hits[i].collider);
+            for (int i = 0; i < count; i++) if (BlocksWalkingBody(hits[i].collider, Mathf.Min(from.y, to.y), Mathf.Max(from.y, to.y), low.y - clearance + Mathf.Min(0, delta.y), high.y + clearance + Mathf.Max(0, delta.y), departure)) return Fail("body_sweep", from, hits[i].collider);
             return true;
         }
         private void TrackSurface(Collider ground, Vector3 point, ref IMovingSurface current, ref IMovingSurface previous)

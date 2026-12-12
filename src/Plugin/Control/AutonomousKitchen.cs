@@ -66,6 +66,7 @@ namespace SousChef.Plugin.Control
             private void Add(ChefControl control)
             {
                 control.team = this;
+                control.navigation.AllowContactExit = true;
                 var planner = NewTask(control, control.interactions);
                 planner.Area = new KitchenAccess { Player = control.PlayerNumber };
                 planner.ActiveAssembly = id => {
@@ -342,6 +343,7 @@ namespace SousChef.Plugin.Control
                 foreach (var cook in cooks)
                 {
                     cook.Control.team = null;
+                    cook.Control.navigation.AllowContactExit = false;
                     if (cook.Control != primary) cook.Control.Dispose();
                 }
             }
