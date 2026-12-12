@@ -32,7 +32,7 @@ namespace SousChef.Plugin.Control
                 public TaskActions Planner;
                 public KitchenChoice Choice;
                 public long Steps;
-                public float LastProgress, LastMovement, PassingUntil, HoldUntil;
+                public float LastProgress, LastMovement, PassingUntil, HoldUntil, PassRequestedAt = -1;
                 public Vector3 LastPosition;
                 public Collider LastSupport;
                 public void TrackPosition(float time)
@@ -132,6 +132,7 @@ namespace SousChef.Plugin.Control
                     var destination = control.tasks.IntendedTarget;
                     agents.Add(Json.Object("player", control.PlayerNumber, "reason", control.unavailable,
                         "claimed", control.lease.Owner(control.Now) != 0, "suspended", control.suspendedAt >= 0,
+                        "deferred", cook.Choice == null && !stopped ? cook.Planner.DeferredOrders.ToArray() : null,
                         "access", cook.Planner.Area.Describe(), "position", target == null ? null : Values.Vector(target.transform.position),
                         "held", item == null ? null : item.name, "heldId", item == null ? null : (object)item.GetInstanceID(),
                         "target", destination == null ? null : destination.name, "targetId", destination == null ? null : (object)destination.GetInstanceID(),
@@ -210,7 +211,13 @@ namespace SousChef.Plugin.Control
                     if (control.tasks.Run.Running) control.tasks.Resume();
                     else { control.lease.Revoke("path_cleared"); control.Restore(); }
                 }
-                if (elapsed < nextPass || cooks.Exists(cook => cook.Control.unavailable != null)) return;
+                if (cooks.Count < 2 || cooks.Exists(cook => cook.Control.unavailable != null)) return;
+                foreach (var cook in cooks)
+                {
+                    if (!cook.Control.tasks.WaitingToPass) cook.PassRequestedAt = -1;
+                    else if (cook.PassRequestedAt < 0) cook.PassRequestedAt = elapsed;
+                }
+                if (elapsed < nextPass) return;
                 foreach (var cook in cooks)
                 {
                     var control = cook.Control;
@@ -218,13 +225,19 @@ namespace SousChef.Plugin.Control
                     {
                         var waiting = peer.Control;
                         Vector3 point;
-                        if (control == waiting || !waiting.navigation.WaitingFor(control.target) ||
-                            control.tasks.Run.Running && !control.tasks.CanReassign ||
-                            !control.navigation.PassingSpace(control.target, waiting.navigation, out point)) continue;
+                        if (control == waiting || control.tasks.Run.Running && !control.tasks.CanReassign) continue;
+                        bool clearing = waiting.navigation.WaitingFor(control.target);
+                        if (clearing)
+                        {
+                            if (!control.navigation.PassingSpace(control.target, waiting.navigation, out point)) continue;
+                        }
+                        else if (peer.PassRequestedAt < 0 || elapsed - peer.PassRequestedAt < 1 ||
+                            !control.tasks.CanMeetPartner || ActionObservations.Held(control.target) != null ||
+                            !control.navigation.ReceivingPosition(control.target, waiting.target.transform.position, out point)) continue;
                         if (control.tasks.Run.Running)
                         {
                             if (!control.tasks.Suspend()) continue;
-                            Record(cook, "yielding", "clear_teammate_route");
+                            Record(cook, "yielding", clearing ? "clear_teammate_route" : "meet_ingredient_pass");
                         }
                         else if (!control.HoldSeat()) continue;
                         control.makingSpace = true;
@@ -232,7 +245,7 @@ namespace SousChef.Plugin.Control
                         cook.HoldUntil = elapsed + (waiting.navigation.WaitingAtPortal ? 2.5f : .5f);
                         cook.PassingUntil = cook.HoldUntil + 1.5f;
                         nextPass = cook.PassingUntil + .5f;
-                        control.navigation.StartPosition(control.target, control.InternalOwner, waiting.target.gameObject, point);
+                        control.navigation.StartPosition(control.target, control.InternalOwner, waiting.target.gameObject, point, !clearing);
                         return;
                     }
                 }

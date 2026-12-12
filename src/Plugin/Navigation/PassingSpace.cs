@@ -57,6 +57,36 @@ namespace SousChef.Plugin.Navigation
             return false;
         }
 
+        // A throw can be out of range even from the sender's best stance.
+        // Move a free receiver towards the sender on its own reachable floor.
+        // Only offer a material improvement with a safe stationary endpoint.
+        // The throw planner independently checks the actual flight and landing.
+        internal bool ReceivingPosition(PlayerControls receiver, Vector3 sender, out Vector3 point)
+        {
+            point = Vector3.zero;
+            if (receiver == null || receiver.GroundCollider == null) return false;
+            PrepareStances(receiver);
+            if (search == null || physics.NeedsGroundSettling()) return false;
+            float initial = Vector3.Distance(physics.Position, sender);
+            float best = initial - WalkPhysics.Spacing * 2;
+            bool found = false;
+            foreach (var cell in search.Settled)
+            {
+                if (cell.Portal != 0) continue;
+                Vector3 candidate = physics.Point(cell);
+                float distance = Vector3.Distance(candidate, sender);
+                float cost = search.Distances[cell];
+                // Avoid chasing the other cook on a connected floor. Leave
+                // enough room for two bodies and the arriving portion.
+                if (distance < (physics.BodyRadius + PassingMargin) * 4 || cost > initial) continue;
+                float score = distance + cost * .15f;
+                Vector3 stance;
+                if (score >= best || !TryStance(candidate, out stance) || Vector3.Distance(candidate, stance) > .04f) continue;
+                point = stance; best = score; found = true;
+            }
+            return found;
+        }
+
         // Only the coordinated peer may volunteer to move. Search a short
         // supported segment away from the blocked path; the normal navigator
         // separately certifies every step, including other chefs and drift.

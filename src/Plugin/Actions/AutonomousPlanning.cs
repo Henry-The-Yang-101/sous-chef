@@ -35,6 +35,15 @@ namespace SousChef.Plugin.Actions
             assembly.Record("equivalent_ticket_reassigned");
             return true;
         }
+        internal bool WaitingToPass { get { return Run.Running && waitingReason == "waiting_for_player_handoff"; } }
+        internal bool CanMeetPartner
+        {
+            get
+            {
+                return !Run.Running || assembly != null && assembly.Waiting != null &&
+                    !childStarted && CanReassign && !ProtectingBatch();
+            }
+        }
         internal long Steps { get { return verifiedInteractions; } }
         internal bool CanReassign { get { return restoration == null && !navigation.NativeTeleportInProgress(chef) && (!childStarted || child.CanRetry); } }
         internal GameObject IntendedTarget { get { return step == null ? null : step.Target; } }
@@ -100,6 +109,17 @@ namespace SousChef.Plugin.Actions
             return distance / Math.Max(.1f, chef.Movement.RunSpeed);
         }
 
+        // A blocked kitchen must explain the last set of unassigned tickets,
+        // including work skipped before any native action could be started.
+        internal readonly List<object> DeferredOrders = new List<object>();
+        private KitchenChoice DeferOrder(string reason)
+        {
+            DeferredOrders.Add(Json.Object("order", assembly.Order.Id, "recipe", assembly.Order.Recipe.name,
+                "reason", reason, "baseId", assembly.Base == null ? null : (object)assembly.Base.GetInstanceID(),
+                "parts", assembly.Components.Count, "pending", AssemblyNeeds().Count));
+            return null;
+        }
+
         // Forecast the real next dependency with the same reachability, stock,
         // transfer and preparation checks as execution. No input or reservation
         // is issued by this disposable planning view.
@@ -111,9 +131,12 @@ namespace SousChef.Plugin.Actions
             assembly.Base = SelectAssemblyBase();
             SelectAssemblyWorkspace();
             var next = SelectAssemblyWork();
-            if (next == null || next.Utility == "wash_plate" || next.Storage) return null;
+            if (next == null) return DeferOrder(assembly.Waiting ??
+                (assembly.Base == null ? "no_available_plate" : "waiting_for_assembly_dependency"));
+            if (next.Utility == "wash_plate" || next.Storage) return DeferOrder(next.Utility ?? "storage_only");
             if (Area != null && Area.Divided && (next.Operation == "dispense_component" && !Area.OwnSide(next.Source) &&
-                Area.Peer.OwnSide(next.Source) || next.Stage.Processing && !Area.HasProcessor(next.Stage) && Area.Peer.HasProcessor(next.Stage))) return null;
+                Area.Peer.OwnSide(next.Source) || next.Stage.Processing && !Area.HasProcessor(next.Stage) && Area.Peer.HasProcessor(next.Stage)))
+                return DeferOrder("peer_station");
             var target = next.Destination;
             if (next.Operation == "pick_component")
             {
@@ -155,6 +178,7 @@ namespace SousChef.Plugin.Actions
 
         internal List<KitchenChoice> Choices(PlayerControls actor, List<AssemblyOrder> orders, HashSet<string> assigned, bool dutiesOnly, TaskActions current = null)
         {
+            DeferredOrders.Clear();
             var choices = new List<KitchenChoice>();
             chef = actor;
             inventory.BeginObservation();
@@ -201,7 +225,12 @@ namespace SousChef.Plugin.Actions
                 var covered = CoveredOrders(orders, VisibleMeals(), assigned, Partners);
                 foreach (var order in orders)
                 {
-                    if (covered.Contains(order.Id) || Partners != null && Partners.Covers(order.Id)) continue;
+                    if (covered.Contains(order.Id) || Partners != null && Partners.Covers(order.Id))
+                    {
+                        DeferredOrders.Add(Json.Object("order", order.Id, "recipe", order.Recipe.name,
+                            "reason", covered.Contains(order.Id) ? "plated" : "partner"));
+                        continue;
+                    }
                     bool taken = assigned.Contains(order.Id);
                     if (!taken)
                     {

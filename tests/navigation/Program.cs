@@ -952,6 +952,22 @@ internal static class Program
             .Distinct().Select(c => new RaycastHit {collider=c}).ToArray();
         return w;
     }
+    private static void ReceivingPositions()
+    {
+        var w = new World();
+        w.AddFloor((x,z) => Math.Abs(z) < 2 && (Math.Abs(x) < 3 || Math.Abs(x-10) < 3) ? 0 : (float?)null);
+        var navigation = new NavigationActions((v, ms) => { }, () => { });
+        Vector3 point;
+        var sender = new Vector3(10,0,0);
+        for (int i=0; i<5; i++) { navigation.PrepareStances(w.Chef); Time.frameCount++; }
+        Check(navigation.ReceivingPosition(w.Chef, sender, out point) && point.x > 1 && point.x < 3 &&
+            navigation.RouteCost(point) < float.MaxValue, "a receiver moves toward the opposite cook without crossing a gap");
+        w.Chef.transform.position = point;
+        Check(!navigation.ReceivingPosition(w.Chef, sender, out point), "a chef already at the receiving edge does not shuffle");
+        w.Chef.GroundCollider = null;
+        Check(!navigation.ReceivingPosition(w.Chef, sender, out point), "a receiver without stable ground cannot volunteer a meeting point");
+        navigation.Dispose();
+    }
     private static void Portals()
     {
         Teleportal a,b; var w = PortalWorld(out a,out b); var physics = w.Ready();
@@ -1668,7 +1684,7 @@ internal static class Program
     }
     private static void Main()
     {
-        ContactExit(); WalkingStallRecovery(); StallAvoidanceGeometry(); DoorwayChanges(); CompoundStationSight(); StationConnectorReuse(); FocusedPlanning(); SearchContinuity(); ShallowCeilingContacts(); EquivalentVerticalStarts(); ConveyorSearchContinuity(); CertifiedStart(); IdlePlanningCadence(); NativeArrivalBraking(); NativeFlatMeshSeam(); Portals(); PairedTreads(); CapturedStairCorner(); CapturedFloorCorner(); CapturedPlatformDock(); CapturedConveyorLip(); CapturedBalloonSeam(); CapturedStairContact(); GroundSettling(); ShallowLandingContact(); SupportedAirborneWalking(); StepsAndRamps(); InteriorFlow(); DirectedConveyors(); MovingBoundary(); EmptyHandsBin(); ArrivalMotion(); ApproachFallback(); SlowFrames();
+        ContactExit(); WalkingStallRecovery(); StallAvoidanceGeometry(); DoorwayChanges(); CompoundStationSight(); StationConnectorReuse(); FocusedPlanning(); SearchContinuity(); ShallowCeilingContacts(); EquivalentVerticalStarts(); ConveyorSearchContinuity(); CertifiedStart(); IdlePlanningCadence(); NativeArrivalBraking(); NativeFlatMeshSeam(); ReceivingPositions(); Portals(); PairedTreads(); CapturedStairCorner(); CapturedFloorCorner(); CapturedPlatformDock(); CapturedConveyorLip(); CapturedBalloonSeam(); CapturedStairContact(); GroundSettling(); ShallowLandingContact(); SupportedAirborneWalking(); StepsAndRamps(); InteriorFlow(); DirectedConveyors(); MovingBoundary(); EmptyHandsBin(); ArrivalMotion(); ApproachFallback(); SlowFrames();
         WorkerStartingStateChanges(); LoosePickupBodies(); StationaryThrowStances(); GroundedMovement();
         Console.WriteLine("PASS: " + checks + " navigator integration checks (analytical geometry; not PhysX)");
     }
