@@ -165,6 +165,11 @@ namespace SousChef.Plugin.Actions
             get { return Peer != null && floor != null && Peer.floor != null &&
                 (connectedFloor == Peer.floor || Peer.connectedFloor == floor); }
         }
+        internal bool AcrossWalkway(GameObject target)
+        {
+            return HasWalkway && (Peer.OwnSide(target) || Peer.OnSupport(target));
+        }
+
         internal bool Divided
         {
             get

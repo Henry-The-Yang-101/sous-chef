@@ -281,10 +281,18 @@ namespace SousChef.Plugin.Actions
                         // division that a teammate can supply instead.
                         bool carry = Coordinated && probeUnknown && source != null &&
                             source.Item.GetComponent<ServerIngredientContainer>() == null && source.IngredientId != null;
-                        if (source != null && !AssemblyDeferred(entry.Holder) &&
-                            AssemblyApproachCost(entry.Holder, source.Item, carry) != Single.MaxValue)
-                            return new AssemblyJob { Stage = stage, Source = source.Item, Destination = entry.Holder,
-                            Operation = System.Object.ReferenceEquals(ActionObservations.Held(chef), source.Item) ? "transfer_contents" : "pick_component" };
+                        if (source != null && !AssemblyDeferred(entry.Holder) && !Foreign(entry.Holder))
+                        {
+                            bool held = ActionObservations.Held(chef) == source.Item;
+                            // A partial plate can move away while its next batch
+                            // cooks. A checked crossing justifies a directed walk
+                            // with food already in hand, never a speculative lift.
+                            bool cross = held && Coordinated && probeUnknown && !(bool)inventory.Catalog["complete"] &&
+                                stage.Vessel == assembly.Base && Area != null && Area.AcrossWalkway(entry.Holder);
+                            if (cross || AssemblyApproachCost(entry.Holder, source.Item, carry) != Single.MaxValue)
+                                return new AssemblyJob { Stage = stage, Source = source.Item, Destination = entry.Holder,
+                                    Operation = held ? "transfer_contents" : "pick_component" };
+                        }
                     }
                 }
             }

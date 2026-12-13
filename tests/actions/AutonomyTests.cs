@@ -21,6 +21,7 @@ internal static partial class Program
         IncomingPlate();
         RemotePlating();
         ReturnWashedPlate();
+        FinishAcrossWalkway();
         MovingWashStation();
         HeatAccessTransfer();
         SpoiledBatch();
@@ -683,6 +684,53 @@ internal static partial class Program
         Check(carry?.Target == surface && carry.Offer.Stage == "place_at",
             "a held empty plate is routed to the free counter on the side with ready ingredients");
         inventory.EndObservation();
+    }
+
+    private static void FinishAcrossWalkway()
+    {
+        var w = new World();
+        var counter = w.Delivery();
+        var plate = AssemblyPlate(w, counter, Leaf("one"));
+        var station = w.Delivery();
+        var food = AssemblyFood(w, station, "two");
+        StartAssembly(w, AssemblyJob(w, new[] { plate }, new[] { food }, Leaf("one"), Leaf("two")));
+        var area = new KitchenAccess { Player = 1 };
+        area.Peer = new KitchenAccess { Player = 2, Peer = area };
+        var remote = new GameObject("moving floor").Add(new BoxCollider());
+        var local = new[] { station, w.Target };
+        area.Peer.UpdateRoutes(remote, new[] { counter }, true, 0);
+        area.UpdateRoutes(w.Chef.GroundCollider, local, false, 0);
+        area.UpdateRoutes(w.Chef.GroundCollider, local, false, 1, remote);
+        w.Tasks.Area = area;
+        w.Tasks.Coordinated = true;
+        var flags = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
+        var inventory = (LogisticsInventory)typeof(TaskActions).GetField("inventory", flags).GetValue(w.Tasks);
+        var schedule = (AssemblySchedule)typeof(TaskActions).GetField("assembly", flags).GetValue(w.Tasks);
+        schedule.Base = schedule.Root.Vessel = plate;
+        var select = typeof(TaskActions).GetMethod("SelectStageWork", flags);
+        object Work() => select.Invoke(w.Tasks, new object[] { schedule.Root, true });
+        var catalog = (Json.Record)w.Navigation.Available(w.Chef);
+        catalog["complete"] = false;
+        catalog["destinations"] = new List<object>();
+        counter.transform.position += Vector3.up * 3;
+        inventory.BeginObservation();
+        inventory.Refresh(w.Chef, catalog);
+        Check(Work() == null, "a temporary crossing cannot trigger a speculative pickup");
+        station.GetComponent<ServerAttachStation>().Item = null;
+        w.Hold(food);
+        inventory.BeginObservation();
+        inventory.Refresh(w.Chef, catalog);
+        var job = Work();
+        Check(job != null && (string)job.GetType().GetField("Operation").GetValue(job) == "transfer_contents" &&
+            (GameObject)job.GetType().GetField("Destination").GetValue(job) == counter,
+            "a held addition can request a route to its partial plate across a checked crossing");
+        w.Tasks.ReservedByOther = (_, item) => item == counter;
+        Check(Work() == null, "a reservation takes precedence over the crossing");
+        w.Tasks.ReservedByOther = null;
+        area.UpdateRoutes(w.Chef.GroundCollider, local, false, 2);
+        Check(Work() == null, "losing the crossing revokes the remote transfer");
+        inventory.EndObservation();
+        w.Tasks.Cancel("test_complete");
     }
 
     private static void RemotePlating()
