@@ -90,8 +90,8 @@ namespace SousChef.Plugin.Actions
                 var track = visits[station];
                 bool reachableNow = current.Contains(station);
                 track.Observe(station.transform.position, now, reachableNow, floor);
-                if (reachableNow && observer != null && !track.LocalDock.HasValue)
-                    track.LocalDock = observer.LocalDock(station, floor);
+                if (reachableNow && observer != null && (!track.LocalDock.HasValue || track.ParkedHere))
+                    track.LocalDock = observer.LocalDock(station, floor) ?? track.LocalDock;
             }
             ClearRoles();
             // Classify a station once per catalogue, not per candidate portion.
@@ -116,6 +116,11 @@ namespace SousChef.Plugin.Actions
                 Peer != null && Peer.visits.TryGetValue(counter, out var there) && there.Travels);
         }
         internal bool OwnSide(GameObject target) { return target != null && CanUse(target); }
+        internal bool Docked(GameObject target)
+        {
+            return target != null && visits.TryGetValue(target, out var track) &&
+                !track.Settling && track.StillAtStop(target.transform.position);
+        }
         private bool OnSupport(GameObject target)
         { return observer != null && target != null && observer.SharesCurrentSupport(target); }
         internal bool OtherSide(GameObject target)

@@ -1407,6 +1407,28 @@ internal static class Program
         Check(corrections > 0 && corrections <= 2, "bounded checked steps refine an unselected edge of a station");
         Check(navigation.Action.Reason == "alignment_failed", "a missed correction still requires the native station selection");
 
+        var dock = new World();
+        dock.AddFloor((x,z) => Math.Abs(x)<2 && z<-.5f && z>-3 ? 0 : (float?)null);
+        dock.Chef.transform.position = new Vector3(0,0,-1);
+        var shuttle = new GameObject("single-sided counter");
+        shuttle.Add(new ClientInteractable());
+        shuttle.Add(new DynamicGridLocation { AccessGridManager = shuttle.Add(new QuadGridManager { Station = shuttle }) });
+        dock.Colliders.Add(shuttle.Add(new BoxCollider { center = Vector3.up * .5f, size = new Vector3(.8f,1,.8f) }));
+        var pickup = dock.Navigate(shuttle);
+        pickup.CoordinatedWalking = true;
+        var id = pickup.Action.Destination;
+        for (int i = 0; i < 40 && pickup.Action.State == "navigating"; i++)
+        { Time.realtimeSinceStartup += .06f; Time.frameCount++; pickup.Tick(dock.Chef); }
+        Check(pickup.Action.Reason == "alignment_failed", "a one-sided dock still requires native selection");
+        bool ReachableAfter(float seconds)
+        {
+            Time.realtimeSinceStartup += seconds; Time.frameCount++;
+            var routes = (Json.Record)pickup.Available(dock.Chef);
+            return ((List<object>)routes["destinations"]).Cast<Json.Record>().Any(d => (string)d["id"] == id);
+        }
+        Check(!ReachableAfter(.3f) && ReachableAfter(.8f),
+            "a missed dynamic stance is briefly excluded and can be checked again in the same stop");
+
         var w = new World();
         w.Chef.transform.position = new Vector3(0,0,1.6f);
         w.AddFloor((x,z) => z > 1.15f ? 0 : (float?)null);

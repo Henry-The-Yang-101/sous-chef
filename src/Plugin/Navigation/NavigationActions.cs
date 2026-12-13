@@ -838,7 +838,7 @@ namespace SousChef.Plugin.Navigation
         {
             float now = Time.realtimeSinceStartup;
             if (facingSince < 0) facingSince = now;
-            if (now - facingSince > 1.5f) { RejectApproach(); Stop("alignment_failed"); return; }
+            if (now - facingSince > 1.5f) { RejectApproach(alignmentFailed: true); Stop("alignment_failed"); return; }
             Vector3 direction = target.Object.transform.position - position; direction.y = 0;
             if (!target.MovementOnly && direction.sqrMagnitude < .001f) { Stop("invalid_facing_target"); return; }
             Vector3 drift = chef.WindReceiver == null ? Vector3.zero : chef.WindReceiver.GetVelocity();

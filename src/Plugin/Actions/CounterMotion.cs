@@ -80,7 +80,9 @@ namespace SousChef.Plugin.Actions
         // When we have seen it park, wait for that part of the approach
         // before committing a new trip. Pass-through counters have no stop.
         internal bool Settling
-        { get { return Travels && parked.HasValue && Vector3.Distance(position, parked.Value) > .1f; } }
+        { get { return Travels && parked.HasValue && !ParkedHere; } }
+        internal bool ParkedHere
+        { get { return parked.HasValue && Vector3.Distance(position, parked.Value) <= .1f; } }
 
         // Window estimates guide the decision to start a trip. They never
         // authorize a press, or close a route with no measured dwell time.

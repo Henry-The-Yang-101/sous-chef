@@ -16,12 +16,15 @@ namespace SousChef.Plugin.Navigation
             public float Until;
         }
         private readonly List<FailedApproach> failedApproaches = new List<FailedApproach>();
-        private void RejectApproach()
+        private void RejectApproach(bool alignmentFailed = false)
         {
             if (target == null || target.IsPoint || target.Object == null) return;
             failedApproaches.RemoveAll(failure => failure.Target == null || failure.Until <= Time.realtimeSinceStartup);
+            // A dock can expose only one face. Let another side win first,
+            // then recheck the same face once the moving grid has settled.
+            bool docking = alignmentFailed && CoordinatedWalking && target.Object.GetComponent<DynamicGridLocation>() != null;
             failedApproaches.Add(new FailedApproach { Target = target.Object,
-                Local = target.Object.transform.InverseTransformPoint(target.Approach), Until = Time.realtimeSinceStartup + 8 });
+                Local = target.Object.transform.InverseTransformPoint(target.Approach), Until = Time.realtimeSinceStartup + (docking ? .75f : 8) });
         }
         private bool RecentlyFailed(GameObject station, Vector3 stance)
         {

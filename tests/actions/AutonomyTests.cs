@@ -869,6 +869,10 @@ internal static partial class Program
         Observe(28, 4, false, false);
         Check(area.Peer.NextArrival(counter) == float.MaxValue,
             "a missed stop cannot be rolled into a new arrival by the sender");
+        Observe(30, 2.4f, true, false);
+        Check(!area.Docked(counter), "a passing route at the edge of a known stop is not yet a pickup");
+        Observe(30.5f, 2, true, false);
+        Check(area.Docked(counter), "returning to the observed parked position allows another pickup");
     }
 
     private static void IncomingPlate()
@@ -941,7 +945,16 @@ internal static partial class Program
                     w.Navigation.Action.State == "idle",
                     $"a missed dock releases the courier without claiming a delivery ({outcome})");
             }
-            else FinishDishTask(w, window, 1);
+            else
+            {
+                window.GetComponent<ServerAttachStation>().Item = w.Ingredient("obstruction");
+                Return(20);
+                for (int n = 0; n < 6; n++) w.Tick(.11f);
+                Check(w.Tasks.Run.Running && !w.Inputs.Contains(1),
+                    "a docked plate can outlast the forecast while the service window is busy");
+                window.GetComponent<ServerAttachStation>().Item = null;
+                FinishDishTask(w, window, 1);
+            }
         }
     }
 

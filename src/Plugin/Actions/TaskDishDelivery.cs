@@ -56,7 +56,10 @@ namespace SousChef.Plugin.Actions
 
         private bool MissedPickup()
         {
-            return Incoming.Floor == null || chef.GroundCollider != Incoming.Floor || Area.Now > Incoming.Deadline ||
+            // An observed stop takes precedence over a forecast. Give the
+            // navigator one more alignment attempt while the counter is here.
+            return Incoming.Floor == null || chef.GroundCollider != Incoming.Floor ||
+                Area.Now > Incoming.Deadline && (Area.Now > Incoming.Deadline + 4 || !Area.Docked(Incoming.Counter)) ||
                 Incoming.Counter == null || Incoming.Plate == null || ActionObservations.Occupant(Incoming.Counter) != Incoming.Plate ||
                 Foreign(Incoming.Counter) || Foreign(Incoming.Plate) || !DishReady(Incoming.Plate, Incoming.Window);
         }
@@ -130,7 +133,7 @@ namespace SousChef.Plugin.Actions
         {
             // A cached route can survive the counter's departure. Check its
             // current pose both when choosing the dish and before pressing.
-            if (item.Holder != null && Area?.Travels(item.Holder) == true && !Area.OwnSide(item.Holder))
+            if (item.Holder != null && Area?.Travels(item.Holder) == true && !Area.Docked(item.Holder))
                 return false;
             return !item.InUse && Obtainable(item, "move_item", Coordinated);
         }
@@ -205,7 +208,7 @@ namespace SousChef.Plugin.Actions
             if (Incoming != null)
             {
                 var approach = WalkTo(Incoming.Counter, Incoming.Local, anchor: Incoming.Floor,
-                    obsolete: () => MissedPickup() || Area.OwnSide(Incoming.Counter));
+                    obsolete: () => MissedPickup() || Area.Docked(Incoming.Counter));
                 approach.Phase = "meeting_moving_counter";
                 approach.Target = Incoming.Counter;
                 approach.EmptyHands = true;
