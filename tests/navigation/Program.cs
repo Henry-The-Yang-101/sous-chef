@@ -415,6 +415,43 @@ internal static class Program
         Check(lease.Owner(Time.realtimeSinceStartup) == 0, "explicit stop still releases navigation ownership");
     }
 
+    private static void RepeatedDetours()
+    {
+        var w = new World();
+        var floor = w.AddFloor((x,z) => Math.Abs(x) < 6 && Math.Abs(z) < 6 ? 0 : (float?)null);
+        var station = w.AddStation();
+        w.Chef.transform.position = new Vector3(0,0,-3);
+        bool released = false;
+        var navigation = w.Navigate(station, halt: () => released = true);
+        navigation.CoordinatedWalking = true;
+        void Walk(float x, float z)
+        {
+            w.Chef.transform.position = new Vector3(x,0,z);
+            Time.realtimeSinceStartup += .1f;
+            navigation.Tick(w.Chef);
+        }
+        Walk(0,-3);
+        Walk(2.5f,-3); Walk(0,-3);
+        Check(navigation.Action.State == "navigating", "one checked detour may return to a corner");
+        Walk(0,-2); Walk(2.5f,-2); Walk(0,-2);
+        Check(navigation.Action.State == "navigating", "real progress resets the previous detour");
+        Walk(2.5f,-2); Walk(0,-2);
+        Check(navigation.Action.Reason == "no_progress" && released,
+            "repeated laps with no gain release the chef before the navigation timeout");
+
+        w = new World();
+        floor = w.AddFloor((x,z) => 0);
+        station = w.AddStation();
+        navigation = w.Navigate(station);
+        navigation.CoordinatedWalking = true;
+        foreach (float x in new[] { 0f, 2.5f, 0, 2.5f, 0 })
+        {
+            floor.transform.position = station.transform.position = Vector3.right * x;
+            Walk(x,-3);
+        }
+        Check(navigation.Action.State == "navigating", "a moving floor carrying both endpoints never counts as a lap");
+    }
+
     private static void StallAvoidanceGeometry()
     {
         var w = new World(); var floor = w.AddFloor((x,z) => Math.Abs(x)<4 && Math.Abs(z)<4 ? 0 : (float?)null);
@@ -1811,7 +1848,7 @@ internal static class Program
     }
     private static void Main()
     {
-        ContactExit(); WalkingStallRecovery(); StallAvoidanceGeometry(); DoorwayChanges(); CompoundStationSight(); MovingGridAccess(); StationConnectorReuse(); FocusedPlanning(); SearchContinuity(); ShallowCeilingContacts(); EquivalentVerticalStarts(); ConveyorSearchContinuity(); CertifiedStart(); IdlePlanningCadence(); NativeArrivalBraking(); NativeFlatMeshSeam(); ReceivingPositions(); Portals(); PairedTreads(); CapturedStairCorner(); CapturedFloorCorner(); CapturedPlatformDock(); CapturedConveyorLip(); CapturedBalloonSeam(); CapturedStairContact(); GroundSettling(); ShallowLandingContact(); SupportedAirborneWalking(); StepsAndRamps(); InteriorFlow(); DirectedConveyors(); MovingBoundary(); EmptyHandsBin(); ArrivalMotion(); ApproachFallback(); SlowFrames();
+        ContactExit(); WalkingStallRecovery(); RepeatedDetours(); StallAvoidanceGeometry(); DoorwayChanges(); CompoundStationSight(); MovingGridAccess(); StationConnectorReuse(); FocusedPlanning(); SearchContinuity(); ShallowCeilingContacts(); EquivalentVerticalStarts(); ConveyorSearchContinuity(); CertifiedStart(); IdlePlanningCadence(); NativeArrivalBraking(); NativeFlatMeshSeam(); ReceivingPositions(); Portals(); PairedTreads(); CapturedStairCorner(); CapturedFloorCorner(); CapturedPlatformDock(); CapturedConveyorLip(); CapturedBalloonSeam(); CapturedStairContact(); GroundSettling(); ShallowLandingContact(); SupportedAirborneWalking(); StepsAndRamps(); InteriorFlow(); DirectedConveyors(); MovingBoundary(); EmptyHandsBin(); ArrivalMotion(); ApproachFallback(); SlowFrames();
         WorkerStartingStateChanges(); LoosePickupBodies(); StationaryThrowStances(); GroundedMovement();
         Console.WriteLine("PASS: " + checks + " navigator integration checks (analytical geometry; not PhysX)");
     }

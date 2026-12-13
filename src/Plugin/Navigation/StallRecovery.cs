@@ -11,6 +11,40 @@ namespace SousChef.Plugin.Navigation
         private float walkingSampleTime, walkingCommandUntil, stationarySeconds;
         private int stallReroutes;
 
+        // A long detour can return to the same blocked corner without
+        // ever triggering the stationary watchdog. Compare both ends in the
+        // support frame so riding a raft cannot manufacture a round trip.
+        private Transform progressFloor;
+        private Vector3 bestPose, progressTarget;
+        private bool excursion, followTurns;
+
+        private bool RepeatingDetour(Vector3 position)
+        {
+            if (!CoordinatedWalking || chef.GroundCollider == null || portalSteps.Count != 0) return false;
+            var floor = chef.GroundCollider.transform;
+            var goal = target.IsPoint ? target.Approach : target.Object.transform.position;
+            const float cell = WalkPhysics.Spacing;
+            if (floor != progressFloor || Vector3.Distance(floor.TransformPoint(progressTarget), goal) > cell ||
+                Vector3.Distance(position, goal) + cell < Vector3.Distance(floor.TransformPoint(bestPose), goal))
+            {
+                progressFloor = floor;
+                progressTarget = floor.InverseTransformPoint(goal);
+                bestPose = floor.InverseTransformPoint(position);
+                excursion = followTurns = false;
+                return false;
+            }
+            float displacement = Vector3.Distance(position, floor.TransformPoint(bestPose));
+            if (displacement > 5 * cell) excursion = true;
+            if (!excursion || displacement > cell) return false;
+            if (followTurns) return true;
+            // First return: follow the checked turns without shortcutting.
+            // A second failed lap releases the route for a new approach.
+            excursion = false;
+            followTurns = true;
+            Trace("repeated_detour", goal, Vector3.zero);
+            return false;
+        }
+
         private void ResetWalkingProgress()
         {
             walkingSupport = null; walkingDisplacement = Vector3.zero; stationarySeconds = 0;

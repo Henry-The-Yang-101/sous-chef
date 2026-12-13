@@ -317,6 +317,7 @@ namespace SousChef.Plugin.Navigation
             Trace(reason, Vector3.zero, Vector3.zero);
             // Neutral first; callers must not observe idle with stale movement input.
             neutral();
+            progressFloor = null; excursion = followTurns = false;
             ResetWalkingProgress(); physics.ClearStallAvoidance();
             ResetPlayerYield();
             if (target != null && target.Object != null) lastDestination = Identity(target);
@@ -593,6 +594,12 @@ namespace SousChef.Plugin.Navigation
             if (movementReference == null && Time.realtimeSinceStartup - started > 45f) { Stop("navigation_timeout"); return; }
             if (ShouldAlign(position, commandMilliseconds))
             { ResetPlayerYield(); Align(position, commandMilliseconds); return; }
+            if (RepeatingDetour(position))
+            {
+                RejectApproach();
+                Stop("no_progress");
+                return;
+            }
             if (!RecoverIfStalled(position)) return;
             facingSince = -1; arrival.Reset(); arrivalDetails = null;
             Vector3 goal;
@@ -733,7 +740,7 @@ namespace SousChef.Plugin.Navigation
             // Follow its checked turns before looking ahead: aiming several
             // nodes past the turn can countersteer against the entering belt
             // for one native frame after that belt has stopped applying.
-            for (int i = physics.OnConveyor ? waypoint : Math.Min(limit, waypoint + 3); i > waypoint; i--)
+            for (int i = followTurns || physics.OnConveyor ? waypoint : Math.Min(limit, waypoint + 3); i > waypoint; i--)
                 if (Vector3.Distance(position, route[i]) < (portalSteps.ContainsKey(i) ? 2f : 1.4f) && RouteSegment(position, i))
                 { waypoint = i; goal = route[i]; break; }
             return RouteSegment(position, waypoint);
