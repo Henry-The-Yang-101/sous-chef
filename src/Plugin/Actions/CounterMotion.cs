@@ -8,7 +8,8 @@ namespace SousChef.Plugin.Actions
     internal sealed class CounterMotion
     {
         private Collider floor;
-        private bool sampled, visited, away;
+        private bool sampled, visited, away, sawArrival;
+        private Vector3? parked;
         internal bool Travels { get; private set; }
         internal Vector3? LocalDock { get; set; }
         private Vector3 position, velocity, stop, lastReachable;
@@ -27,7 +28,8 @@ namespace SousChef.Plugin.Actions
         {
             if (floor != support || now < time)
             {
-                sampled = visited = away = Travels = false;
+                sampled = visited = away = Travels = sawArrival = false;
+                parked = null;
                 velocity = Vector3.zero;
                 period = dwell = 0;
                 floor = support;
@@ -42,17 +44,24 @@ namespace SousChef.Plugin.Actions
                 if (visited && !away && Vector3.Distance(point, lastReachable) > .6f)
                 {
                     away = Travels = true;
-                    dwell = lastAccess - lastVisit;
+                    // At startup a counter may already be halfway through
+                    // its stay. Only time a visit when we saw it arrive.
+                    if (sawArrival) dwell = lastAccess - lastVisit;
                 }
                 return;
             }
             lastReachable = point; lastAccess = now;
-            if (visited && !away) return;
+            if (visited && !away)
+            {
+                if (velocity.sqrMagnitude < .01f) parked = point;
+                return;
+            }
+            sawArrival = away;
             // A different reachable stop on the same floor starts a new
             // observation. Do not conflate it with a return to the first one.
             if (!visited || Vector3.Distance(point, stop) > .75f)
             {
-                LocalDock = null;
+                LocalDock = parked = null;
                 stop = point;
                 period = dwell = 0;
             }
@@ -66,6 +75,12 @@ namespace SousChef.Plugin.Actions
 
         internal bool StillAtStop(Vector3 world)
         { return visited && !away && Vector3.Distance(Relative(world), lastReachable) < .05f; }
+
+        // A counter can become reachable for a frame as it slows down.
+        // When we have seen it park, wait for that part of the approach
+        // before committing a new trip. Pass-through counters have no stop.
+        internal bool Settling
+        { get { return Travels && parked.HasValue && Vector3.Distance(position, parked.Value) > .1f; } }
 
         // Window estimates guide the decision to start a trip. They never
         // authorize a press, or close a route with no measured dwell time.

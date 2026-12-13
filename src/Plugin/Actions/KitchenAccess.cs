@@ -141,7 +141,7 @@ namespace SousChef.Plugin.Actions
             if (Peer == null || counter == null || !CanUse(counter)) return float.MaxValue;
             if (Peer.CanUse(counter)) return 0;
             if (!Divided || !visits.TryGetValue(counter, out var here) ||
-                here.LoadingSeconds(Now) < loadSeconds) return float.MaxValue;
+                loadSeconds > 0 && (here.Settling || here.LoadingSeconds(Now) < loadSeconds)) return float.MaxValue;
             return Peer.NextArrival(counter);
         }
         internal float Now { get { return Math.Max(lastObservation, Peer?.lastObservation ?? 0); } }

@@ -786,6 +786,11 @@ internal static partial class Program
         Observe(5, 8, false, true);
         Observe(7, 8, false, true);
         Observe(10, 2, true, false);
+        Check(area.TimeToPeer(counter, 3) == 5, "a partial first visit cannot establish the maximum loading time");
+        Observe(12, 2, true, false);
+        Observe(15, 8, false, true);
+        Observe(17, 8, false, true);
+        Observe(20, 2, true, false);
         Check(area.TimeToPeer(counter, 1) == 5 && area.TimeToPeer(counter, 3) == float.MaxValue,
             "only trips that can load before the observed departure use this window");
         var fixedCounter = w.Delivery();
@@ -803,14 +808,14 @@ internal static partial class Program
         here.transform.position = new Vector3(3,0,4);
         here.transform.yaw = 1;
         here.transform.lossyScale = new Vector3(3,1,3);
-        Observe(11, 2, false, false, false);
+        Observe(21, 2, false, false, false);
         Check(area.TimeToPeer(counter, .5f) == 4 && area.TimeToPeer(counter, 1.5f) == float.MaxValue,
             "a partial catalogue on a rotating raft retains the dock and counts down its remaining time");
         counter.transform.position += Vector3.right;
         Check(area.TimeToPeer(counter) == float.MaxValue,
             "between catalogue samples relative movement invalidates the last loaded route");
-        Observe(12, 4, false, false);
-        Observe(18, 4, false, false);
+        Observe(22, 4, false, false);
+        Observe(28, 4, false, false);
         Check(area.Peer.NextArrival(counter) == float.MaxValue,
             "a missed stop cannot be rolled into a new arrival by the sender");
     }

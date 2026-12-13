@@ -252,7 +252,9 @@ namespace SousChef.Plugin.Actions
                 {
                     if (lossTolerant && !System.Object.ReferenceEquals(ActionObservations.Held(chef), item)) yield break;
                     if (defer != null && defer()) yield break;
-                    if (choice.Target != null) blockedTargets.Add(choice.Target);
+                    // A transient loss of the route during docking must not
+                    // blacklist the counter for most of its loading window.
+                    if (choice.Target != null && !shipping) blockedTargets.Add(choice.Target);
                     rejectedAt = Time.realtimeSinceStartup; continue;
                 }
                 if (choice.Transport)

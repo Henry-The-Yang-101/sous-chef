@@ -250,7 +250,7 @@ namespace SousChef.Plugin.Actions
                 var held = ActionObservations.Held(actor);
                 if (dutiesOnly && !courier && held != null)
                 {
-                    var transfer = OfferExchange(orders) ?? BlockedRelay(orders, current, held);
+                    var transfer = IncomingMeal() ?? OfferExchange(orders) ?? BlockedRelay(orders, current, held);
                     if (transfer != null) choices.Add(transfer);
                     return choices;
                 }
