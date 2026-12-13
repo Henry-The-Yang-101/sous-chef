@@ -727,6 +727,9 @@ internal static partial class Program
         w.Tasks.ReservedByOther = (_, item) => item == counter;
         Check(Work() == null, "a reservation takes precedence over the crossing");
         w.Tasks.ReservedByOther = null;
+        catalog["complete"] = true;
+        Check(Work() == null, "a crossing cannot override a completed search with no route to the plate");
+        catalog["complete"] = false;
         area.UpdateRoutes(w.Chef.GroundCollider, local, false, 2);
         Check(Work() == null, "losing the crossing revokes the remote transfer");
         inventory.EndObservation();
@@ -870,7 +873,7 @@ internal static partial class Program
 
     private static void IncomingPlate()
     {
-        foreach (bool missed in new[] { false, true })
+        foreach (var outcome in new[] { "delivered", "no_stop", "departed_before_pickup" })
         {
             var w = new World();
             var window = ServingKitchen(w);
@@ -906,6 +909,10 @@ internal static partial class Program
             var jobs = new HashSet<string>();
             Check(!w.Tasks.Choices(w.Chef, orders, jobs, false).Any(c => c.Incoming != null),
                 "a distant plate does not tie up the courier for the whole ride");
+            w.Hold(w.Ingredient("spare"));
+            Check(w.Tasks.Choices(w.Chef, orders, jobs, false).Any(c => c.Incoming?.Plate == dish),
+                "a busy courier starts earlier to leave time for a checked drop and a walk");
+            w.Hold(null);
             Away(16.7f);
             w.Tasks.ReservedByOther = (_, item) => item == dish;
             Check(!w.Tasks.Choices(w.Chef, orders, jobs, false).Any(c => c.Incoming != null),
@@ -919,18 +926,22 @@ internal static partial class Program
             w.Tick(); w.Tick();
             Check(w.Tasks.Run.Phase == "meeting_moving_counter" && !w.Inputs.Contains(1) && !w.Skills.Run.Running,
                 "the forecast alone cannot issue a pickup");
-            if (missed)
+            if (outcome != "no_stop") Return(17);
+            if (outcome == "departed_before_pickup")
+            {
+                for (int n = 0; n < 16 && !w.Skills.Run.Running; n++) w.Tick(.11f);
+                Check(w.Skills.Run.Running && w.Skills.Run.Operation == "pick_up",
+                    "the arriving dish starts a directed pickup");
+            }
+            if (outcome != "delivered")
             {
                 Away(20);
                 for (int n = 0; n < 10; n++) w.Tick(.11f);
                 Check(w.Tasks.Run.Reason == "incoming_dish_changed" && !w.Inputs.Contains(1) &&
-                    w.Navigation.Action.State == "idle", "a missed dock releases the courier without claiming a delivery");
+                    w.Navigation.Action.State == "idle",
+                    $"a missed dock releases the courier without claiming a delivery ({outcome})");
             }
-            else
-            {
-                Return(17);
-                FinishDishTask(w, window, 1);
-            }
+            else FinishDishTask(w, window, 1);
         }
     }
 

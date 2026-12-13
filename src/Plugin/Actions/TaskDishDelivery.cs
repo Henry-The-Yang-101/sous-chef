@@ -35,8 +35,11 @@ namespace SousChef.Plugin.Actions
                 float arrival = Area.NextArrival(counter);
                 float walk = Vector3.Distance(chef.transform.position, floor.transform.TransformPoint(local.Value)) /
                     Math.Max(.1f, chef.Movement.RunSpeed);
-                float lead = walk + (ActionObservations.Held(chef) == null ? .5f : 2);
-                if (arrival > Math.Min(4, lead)) continue;
+                // Parking can take a counter search and a checked floor drop.
+                // Budget that separately so it cannot consume the walk time.
+                float parking = ActionObservations.Held(chef) == null ? 0 : ParkingSearchSeconds + 3;
+                float lead = walk + .5f + parking;
+                if (arrival > Math.Min(4 + parking, lead)) continue;
                 var window = ServingWindow(entry.Item, out float expiry);
                 if (window == null || arrival >= expiry) continue;
                 var job = Duty("deliver_completed_dishes", counter, 1, expiry);
@@ -123,14 +126,22 @@ namespace SousChef.Plugin.Actions
             return best;
         }
 
+        private bool CanCollectDish(LogisticsItem item)
+        {
+            // A cached route can survive the counter's departure. Check its
+            // current pose both when choosing the dish and before pressing.
+            if (item.Holder != null && Area?.Travels(item.Holder) == true && !Area.OwnSide(item.Holder))
+                return false;
+            return !item.InUse && Obtainable(item, "move_item", Coordinated);
+        }
+
         private LogisticsItem PlatedDish(out GameObject destination)
         {
             RefreshWorld(); LogisticsItem best = null; destination = null; float distance = Single.MaxValue, expiry = Single.MaxValue;
             GameObject held = ActionObservations.Held(chef);
             foreach (LogisticsItem item in inventory.Items)
             {
-                if (item.Supply || item.InUse || item.Item.GetComponent<ServerPlate>() == null || !Obtainable(item, "move_item", Coordinated)) continue;
-                if (item.Holder != null && Area?.Travels(item.Holder) == true && item.Distance == Single.MaxValue) continue;
+                if (item.Supply || item.Item.GetComponent<ServerPlate>() == null || !CanCollectDish(item)) continue;
                 float candidate;
                 GameObject window = ServingWindow(item.Item, out candidate);
                 if (window == null) continue;
@@ -157,16 +168,17 @@ namespace SousChef.Plugin.Actions
                 if (DishExpiry(preferred.Item, preferredWindow, out earlier) && earlier < expiry) return false;
             }
             foreach (LogisticsItem entry in inventory.Items)
-                if (System.Object.ReferenceEquals(entry.Item, item)) return !entry.InUse && Obtainable(entry, "move_item", Coordinated);
+                if (System.Object.ReferenceEquals(entry.Item, item)) return CanCollectDish(entry);
             return false;
         }
 
+        private const float ParkingSearchSeconds = 1;
         private IEnumerable<TaskStep> FreeHandsForDish(GameObject item, GameObject source)
         {
             var excluded = new HashSet<GameObject>();
             while (System.Object.ReferenceEquals(ActionObservations.Held(chef), item))
             {
-                GameObject counter = null; float searchUntil = Time.realtimeSinceStartup + 1;
+                GameObject counter = null; float searchUntil = Time.realtimeSinceStartup + ParkingSearchSeconds;
                 yield return Until("checking_nearby_counters", delegate {
                     if (Coordinated) counter = ReturnStation(item, navigation.Targets(), excluded.Contains);
                     if (counter == null) counter = Parking(item, excluded: excluded, maxDistance: 5, probeUnknown: Coordinated);
@@ -208,7 +220,6 @@ namespace SousChef.Plugin.Actions
                     return dish != null || Incoming != null && MissedPickup();
                 });
                 if (dish == null) yield break;
-                Incoming = null;
                 GameObject item = dish.Item;
                 if (!System.Object.ReferenceEquals(ActionObservations.Held(chef), item))
                 {
@@ -223,6 +234,9 @@ namespace SousChef.Plugin.Actions
                     if (!pickup.Succeeded) continue;
                 }
                 if (!System.Object.ReferenceEquals(ActionObservations.Held(chef), item)) continue;
+                // An alignment failure can outlast the stop. Keep the deadline
+                // until the pickup is confirmed instead of waiting another lap.
+                Incoming = null;
                 TaskStep serve = Do("place_at", destination);
                 serve.ReplanOnBlock = true;
                 serve.AbandonBeforePress = () => !DishReady(item, destination);
