@@ -47,7 +47,8 @@ namespace SousChef.Plugin.Actions
             var counters = new List<Handoff>();
             foreach (GameObject target in navigation.Targets())
             {
-                if (blockedTargets.Contains(target) || !Counter(target) || ActionObservations.Occupant(target) != null ||
+                if (blockedTargets.Contains(target) || !Counter(target) || Area?.Travels(target) == true ||
+                    ActionObservations.Occupant(target) != null ||
                     TaskNative.Component<ServerConveyorStation>(target) != null) continue;
                 float humanCost = HumanDistance(target);
                 NavigationActions observer;

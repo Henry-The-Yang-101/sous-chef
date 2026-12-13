@@ -212,8 +212,10 @@ namespace SousChef.Plugin.Actions
                 if (excluded != null && excluded.Contains(target)) continue;
                 if ((!Counter(target) && !(burners && target.GetComponent<CookingStation>() != null)) ||
                     ActionObservations.Occupant(target) != null || !CanDeliver(item, target)) continue;
-                // A conveyor is a transport, not stable storage for a hot pot.
-                if (TaskNative.Component<ServerConveyorStation>(target) != null) continue;
+                // Temporary storage must still be here when we come back.
+                // A dynamic counter fixed to our own raft is fine. A shuttle
+                // that has left either chef's reach needs an explicit handoff.
+                if (TaskNative.Component<ServerConveyorStation>(target) != null || Area?.Travels(target) == true) continue;
                 float distance = StorageDistance(target, maxDistance);
                 bool provisional = distance == Single.MaxValue && probeUnknown && !botSearchComplete;
                 if (provisional && Area != null && Area.Divided && !navigation.SharesCurrentSupport(target)) continue;

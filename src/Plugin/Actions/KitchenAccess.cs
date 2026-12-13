@@ -106,6 +106,11 @@ namespace SousChef.Plugin.Actions
             }
         }
 
+        internal bool Travels(GameObject counter)
+        {
+            return counter != null && (visits.TryGetValue(counter, out var here) && here.Travels ||
+                Peer != null && Peer.visits.TryGetValue(counter, out var there) && there.Travels);
+        }
         internal bool OwnSide(GameObject target) { return target != null && CanUse(target); }
         private bool OnSupport(GameObject target)
         { return observer != null && target != null && observer.SharesCurrentSupport(target); }

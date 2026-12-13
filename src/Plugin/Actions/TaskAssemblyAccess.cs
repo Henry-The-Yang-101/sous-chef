@@ -27,7 +27,7 @@ namespace SousChef.Plugin.Actions
             GameObject best = null; float cost = Single.MaxValue;
             foreach (var target in navigation.Targets())
             {
-                if (!Counter(target) || !Area.Peer.OwnSide(target) || AssemblyDeferred(target) ||
+                if (!Counter(target) || Area.Travels(target) || !Area.Peer.OwnSide(target) || AssemblyDeferred(target) ||
                     TaskNative.Component<ServerConveyorStation>(target) != null ||
                     ActionObservations.Occupant(target) != null || !CanDeliver(stage.Vessel, target)) continue;
                 float distance = Vector3.Distance(chef.transform.position, target.transform.position);

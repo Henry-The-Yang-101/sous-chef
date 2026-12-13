@@ -767,7 +767,7 @@ internal static partial class Program
     {
         var w = new World();
         var counter = w.Delivery();
-        counter.Add(new DynamicGridLocation());
+        counter.Add(new DynamicGridLocation { AccessGridManager = counter.Add(new QuadGridManager { Station = counter }) });
         var here = w.Chef.GroundCollider;
         var there = new GameObject("other raft").Add(new BoxCollider());
         var window = w.Delivery();
@@ -787,6 +787,18 @@ internal static partial class Program
         Observe(10, 2, true, false);
         Check(area.TimeToPeer(counter, 1) == 5 && area.TimeToPeer(counter, 3) == float.MaxValue,
             "only trips that can load before the observed departure use this window");
+        var fixedCounter = w.Delivery();
+        fixedCounter.transform.position = new Vector3(-4,0,0);
+        fixedCounter.Add(new DynamicGridLocation { AccessGridManager = fixedCounter.Add(new QuadGridManager { Station = fixedCounter }) });
+        w.Tasks.Area = area;
+        w.Tasks.Coordinated = true;
+        var spare = w.Ingredient("spare");
+        spare.Add(new PhysicalAttachment()); spare.Add(new Pickup());
+        w.Hold(spare);
+        for (int n = 0; n < 12; n++) { w.Tick(.11f); w.Navigation.Available(w.Chef); }
+        var storage = w.Tasks.Choices(w.Chef, new List<AssemblyOrder>(), new HashSet<string>(), false).Single();
+        Check(storage.Exchange.Counter == fixedCounter && area.Peer.Travels(counter),
+            "storage leaves the nearer travelling counter free and uses a stationary dynamic station");
         here.transform.position = new Vector3(3,0,4);
         here.transform.yaw = 1;
         here.transform.lossyScale = new Vector3(3,1,3);

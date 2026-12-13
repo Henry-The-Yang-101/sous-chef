@@ -9,6 +9,7 @@ namespace SousChef.Plugin.Actions
     {
         private Collider floor;
         private bool sampled, visited, away;
+        internal bool Travels { get; private set; }
         private Vector3 position, velocity, stop, lastReachable;
         private float time, lastVisit, lastAccess, period, dwell;
 
@@ -25,7 +26,7 @@ namespace SousChef.Plugin.Actions
         {
             if (floor != support || now < time)
             {
-                sampled = visited = away = false;
+                sampled = visited = away = Travels = false;
                 velocity = Vector3.zero;
                 period = dwell = 0;
                 floor = support;
@@ -39,7 +40,7 @@ namespace SousChef.Plugin.Actions
                 // separation from the last position with a proven route.
                 if (visited && !away && Vector3.Distance(point, lastReachable) > .6f)
                 {
-                    away = true;
+                    away = Travels = true;
                     dwell = lastAccess - lastVisit;
                 }
                 return;
