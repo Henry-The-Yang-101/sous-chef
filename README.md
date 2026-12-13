@@ -59,8 +59,13 @@ flowchart LR
   share prep, and hand off food across divided kitchens.
 - Each chef executes through the existing scheduler and physics-checked
   navigator. A changed ticket, blocked route or lost ingredient can trigger
-  reassignment. Moving kitchens can still delay service while the chefs
-  wait for a safe route or learn a counter's travel.
+  reassignment.
+- In moving kitchens, each chef tracks counters relative to the floor
+  underfoot. The chefs learn when a counter returns and how long it stays
+  in reach. The sender checks for enough time to load it. The receiver
+  can put down an ingredient and walk to the last pickup spot before a
+  finished dish arrives. Pickup still requires a live route and a matching
+  dish. The first trip or a missed stop can delay service.
 - The planner uses the existing recipe support for fixed ingredients,
   chopping, cooking and mixing. It skips unsupported recipes such as
   those with optional branches.
@@ -95,3 +100,9 @@ decision, target ID and navigation state in the trace. A chef waiting for
 food to cook can go several seconds without issuing a new input. Check
 `report.json` for the actual server score and `end-of-round.json` for any
 remaining claims after a full round.
+
+For a moving counter, `access.outgoing` in the trace shows the estimated
+seconds until it reaches the other chef (`arrivalSeconds`) and the time
+left to load it (`loadingSeconds`). The loading estimate stays `null`
+until the chef observes a full stop. Look for `meet_incoming_dish` when
+the receiver starts heading to the pickup spot.
