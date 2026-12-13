@@ -17,6 +17,7 @@ internal static partial class Program
         SharedBoard();
         ExchangeCounters();
         MovingExchange();
+        DockWindows();
         RemotePlating();
         ReturnWashedPlate();
         MovingWashStation();
@@ -760,6 +761,45 @@ internal static partial class Program
         area.Peer.Clear();
         area.UpdateRoutes(here, new[] { w.Target, carrier }, true, 7);
         Check(area.TimeToPeer(carrier) == float.MaxValue, "never reuse a carrying route after a change of support");
+    }
+
+    private static void DockWindows()
+    {
+        var w = new World();
+        var counter = w.Delivery();
+        counter.Add(new DynamicGridLocation());
+        var here = w.Chef.GroundCollider;
+        var there = new GameObject("other raft").Add(new BoxCollider());
+        var window = w.Delivery();
+        window.Add(new ServerPlateStation());
+        var area = new KitchenAccess { Player = 1 };
+        area.Peer = new KitchenAccess { Player = 2, Peer = area };
+        void Observe(float now, float x, bool local, bool remote, bool complete = true)
+        {
+            counter.transform.position = here.transform.position + here.transform.right * x;
+            area.UpdateRoutes(here, local ? new[] { w.Target, counter } : new[] { w.Target }, complete, now);
+            area.Peer.UpdateRoutes(there, remote ? new[] { window, counter } : new[] { window }, true, now);
+        }
+        Observe(0, 2, true, false);
+        Observe(2, 2, true, false);
+        Observe(5, 8, false, true);
+        Observe(7, 8, false, true);
+        Observe(10, 2, true, false);
+        Check(area.TimeToPeer(counter, 1) == 5 && area.TimeToPeer(counter, 3) == float.MaxValue,
+            "only trips that can load before the observed departure use this window");
+        here.transform.position = new Vector3(3,0,4);
+        here.transform.yaw = 1;
+        here.transform.lossyScale = new Vector3(3,1,3);
+        Observe(11, 2, false, false, false);
+        Check(area.TimeToPeer(counter, .5f) == 4 && area.TimeToPeer(counter, 1.5f) == float.MaxValue,
+            "a partial catalogue on a rotating raft retains the dock and counts down its remaining time");
+        counter.transform.position += Vector3.right;
+        Check(area.TimeToPeer(counter) == float.MaxValue,
+            "between catalogue samples relative movement invalidates the last loaded route");
+        Observe(12, 4, false, false);
+        Observe(18, 4, false, false);
+        Check(area.Peer.NextArrival(counter) == float.MaxValue,
+            "a missed stop cannot be rolled into a new arrival by the sender");
     }
 
     private static void ExchangeCounters()

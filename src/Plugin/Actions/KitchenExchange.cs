@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using SousChef.Core;
 using UnityEngine;
@@ -68,6 +69,16 @@ namespace SousChef.Plugin.Actions
             return remote;
         }
 
+        // Budget the walk to the pickup, the onward trip and both inputs.
+        // The catalogue only gives routes from the current chef position.
+        private float LoadingTime(GameObject source, GameObject counter)
+        {
+            if (source == null) return TravelSeconds(counter) + .25f;
+            float onward = Vector3.Distance(source.transform.position, counter.transform.position) /
+                Math.Max(.1f, chef.Movement.RunSpeed);
+            return TravelSeconds(source) + onward + .5f;
+        }
+
         private KitchenChoice OfferExchange(List<AssemblyOrder> orders)
         {
             if (Area?.Peer == null) return null;
@@ -110,13 +121,14 @@ namespace SousChef.Plugin.Actions
                     GameObject counter = null; float bestCost = float.MaxValue, transit = 0;
                     foreach (var target in navigation.Targets())
                     {
-                        float delay = Area.TimeToPeer(target);
+                        float load = LoadingTime(item.Item == held ? null : item.Source, target);
+                        float delay = Area.TimeToPeer(target, load);
                         if (delay == float.MaxValue || target.GetComponent<ServerConveyorStation>() != null ||
                             ActionObservations.Occupant(target) != null) continue;
                         bool board = target.GetComponent<ServerWorkstation>() != null;
                         if (!board && !Counter(target) || !CanDeliver(item.Item, target)) continue;
-                        float cost = inventory.DistanceTo(target) + delay * chef.Movement.RunSpeed;
-                        if (board) cost += chef.Movement.RunSpeed;
+                        float cost = load + delay;
+                        if (board) cost += 1;
                         if (cost < bestCost) { counter = target; bestCost = cost; transit = delay; }
                     }
                     if (counter == null) continue;

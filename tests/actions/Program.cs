@@ -95,6 +95,12 @@ internal static partial class Program
         motion.Observe(new Vector3(0,0,0),6,true);motion.Observe(new Vector3(4,0,0),8,false);
         motion.Observe(new Vector3(4,0,0),9,false);
         Check(Math.Abs(motion.ArrivalSeconds(9)-3)<.01f,"observed full cycles predict return from a stopped loading counter");
+        motion.Observe(new Vector3(3,0,0),10,false);
+        Check(motion.ArrivalSeconds(10)==2,"a learned cycle includes acceleration and takes precedence over instantaneous speed");
+        motion.Delay(5);
+        Check(motion.ArrivalSeconds(15)==2,"pausing shifts the dock schedule without consuming an arrival");
+        motion.Observe(new Vector3(3,0,0),19,false);
+        Check(motion.ArrivalSeconds(19)==Single.MaxValue,"a missed cycle cannot predict another trip while the counter stays stranded");
         motion=new CounterMotion();motion.Observe(new Vector3(4,0,0),0,false);motion.Observe(new Vector3(3,0,0),1,false);
         Check(motion.ArrivalSeconds(1)==Single.MaxValue,"unknown motion cannot authorize a transport handoff");
     }

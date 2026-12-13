@@ -87,7 +87,7 @@ namespace SousChef.Plugin.Actions
             foreach (var station in new List<GameObject>(visits.Keys))
             {
                 if (station == null) { visits.Remove(station); continue; }
-                visits[station].Observe(station.transform.position, now, current.Contains(station));
+                visits[station].Observe(station.transform.position, now, current.Contains(station), floor);
             }
             ClearRoles();
             // Classify a station once per catalogue, not per candidate portion.
@@ -106,7 +106,7 @@ namespace SousChef.Plugin.Actions
             }
         }
 
-        internal bool OwnSide(GameObject target) { return target != null && routes.ContainsKey(target); }
+        internal bool OwnSide(GameObject target) { return target != null && CanUse(target); }
         private bool OnSupport(GameObject target)
         { return observer != null && target != null && observer.SharesCurrentSupport(target); }
         internal bool OtherSide(GameObject target)
@@ -117,25 +117,31 @@ namespace SousChef.Plugin.Actions
         {
             return Peer != null && complete && Peer.OwnSide(target) && !OwnSide(target);
         }
-        // Starting a walk often invalidates the search frontier for a frame.
-        // A partial search may reuse a fresh route only while the observed
-        // counter is still at the same position. Movement invalidates it.
+        // The catalogue updates less often than the input loop. A counter
+        // can leave between observations, even after a complete route proof.
         private bool CanUse(GameObject counter)
         {
-            return current.Contains(counter) || !complete && routes.ContainsKey(counter) &&
-                (!visits.TryGetValue(counter, out var track) || track.StillAtStop);
+            return (current.Contains(counter) || !complete && routes.ContainsKey(counter)) &&
+                (!visits.TryGetValue(counter, out var track) || track.StillAtStop(counter.transform.position));
         }
         // The sender needs a route now. The receiver needs either an
         // immediate route or evidence from this same counter's observed
         // travel to a reachable stop. Never infer motion from the layout.
-        internal float TimeToPeer(GameObject counter)
+        internal float TimeToPeer(GameObject counter, float loadSeconds = 0)
         {
             if (Peer == null || counter == null || !CanUse(counter)) return float.MaxValue;
             if (Peer.CanUse(counter)) return 0;
-            if (!Divided || !Peer.visits.TryGetValue(counter, out var there)) return float.MaxValue;
-            float next = there.ArrivalSeconds(Peer.lastObservation);
-            if (next < float.MaxValue || !visits.TryGetValue(counter, out var here)) return next;
-            return here.ObservedTripTo(there, lastObservation);
+            if (!Divided || !visits.TryGetValue(counter, out var here) ||
+                here.LoadingSeconds(Now) < loadSeconds) return float.MaxValue;
+            return Peer.NextArrival(counter);
+        }
+        private float Now { get { return Math.Max(lastObservation, Peer.lastObservation); } }
+        internal float NextArrival(GameObject counter)
+        {
+            if (Peer == null || counter == null || !visits.TryGetValue(counter, out var track)) return float.MaxValue;
+            float next = track.ArrivalSeconds(Now);
+            if (next < float.MaxValue || !Peer.visits.TryGetValue(counter, out var sender)) return next;
+            return sender.ObservedTripTo(track, Now);
         }
         internal bool HasProcessor(AssemblySchedule.Stage stage) { return stage.Mixing ? hasMixer : hasCooker; }
         // A checked crossing justifies asking the directed navigator for
@@ -170,7 +176,11 @@ namespace SousChef.Plugin.Actions
             {
                 float transit = TimeToPeer(station);
                 if (transit > 0 && transit < float.MaxValue)
-                    carriers.Add(Json.Object("id", station.GetInstanceID(), "arrivalSeconds", transit));
+                {
+                    float loading = visits[station].LoadingSeconds(Now);
+                    carriers.Add(Json.Object("id", station.GetInstanceID(), "arrivalSeconds", transit,
+                        "loadingSeconds", loading == float.MaxValue ? null : (object)loading));
+                }
             }
             return Json.Object("divided", Divided, "hasBoard", HasBoard, "hasWindow", HasWindow,
                 "walkway", HasWalkway,

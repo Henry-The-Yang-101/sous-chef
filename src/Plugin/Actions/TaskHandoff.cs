@@ -103,10 +103,13 @@ namespace SousChef.Plugin.Actions
             {
                 if (blockedTargets.Contains(target) || !Reachable(target) || !CanDeliver(item, target)) continue;
                 if (ConveyorReachesHuman(target, item)) return new Handoff { Target = target, Transport = true, Mode = "conveyor_to_player" };
-                float seconds = CounterArrival(target, player);
-                if (seconds != Single.MaxValue) return new Handoff { Target = target, Transport = true, Mode = "moving_counter_to_player", ArrivalSeconds = seconds };
+                float load = LoadingTime(null, target);
+                float seconds = CounterArrival(target, player, load);
+                if (seconds != Single.MaxValue)
+                    PreferHandoff(new Handoff { Target = target, Transport = true, Mode = "moving_counter_to_player",
+                        WalkDistance = inventory.DistanceTo(target), ArrivalSeconds = seconds, Score = seconds + load }, ref best);
             }
-            return null;
+            return best;
         }
         private static void PreferHandoff(Handoff candidate, ref Handoff best)
         { if (best == null || candidate.Score < best.Score) best = candidate; }
@@ -124,7 +127,7 @@ namespace SousChef.Plugin.Actions
             candidate.Score = HandoffPreference.Score(candidate.ArrivalSeconds.Value, candidate.Separation, tile);
             PreferHandoff(candidate, ref best);
         }
-        internal float CounterArrival(GameObject target, int player)
+        internal float CounterArrival(GameObject target, int player, float loadSeconds = 0)
         {
             if (!Counter(target)) return Single.MaxValue;
             // Prep assignments are shorter than a platform cycle. Share the
@@ -132,7 +135,7 @@ namespace SousChef.Plugin.Actions
             // for ordinary requests to a human player.
             if (Coordinated && Area?.Peer?.Player == player)
             {
-                float delay = Area.TimeToPeer(target);
+                float delay = Area.TimeToPeer(target, loadSeconds);
                 return delay > 0 ? delay : Single.MaxValue;
             }
             CounterMotion track;

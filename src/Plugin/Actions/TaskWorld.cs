@@ -144,7 +144,7 @@ namespace SousChef.Plugin.Actions
                 if (!Counter(go)) continue;
                 string key = player + ":" + go.GetInstanceID(); CounterMotion track;
                 if (!counterMotion.TryGetValue(key, out track)) { track = new CounterMotion(); counterMotion.Add(key, track); }
-                track.Observe(go.transform.position, Time.realtimeSinceStartup, HumanDistance(go) != Single.MaxValue);
+                track.Observe(go.transform.position, Time.realtimeSinceStartup, HumanDistance(go) != Single.MaxValue, human.GroundCollider);
             }
         }
         private float HumanDistance(GameObject go)
