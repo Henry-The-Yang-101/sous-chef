@@ -183,6 +183,15 @@ namespace SousChef.Plugin.Navigation
         { Collider ground; return physics.StationaryStand(point, out stance, out ground); }
         public bool TryStance(Vector3 point, out Vector3 stance, out Collider support)
         { return physics.StationaryStand(point, out stance, out support); }
+        // Only remember a dock stance on the chef's own support. An
+        // approach across a bridge or aboard the shuttle can disappear.
+        internal Vector3? LocalDock(GameObject counter, Collider floor)
+        {
+            if (floor == null || !identities.TryGetValue(counter.GetInstanceID(), out var identity) ||
+                !available.TryGetValue(identity.Id, out var route) || route.Object != counter ||
+                !TryStance(route.Approach, out var point, out var support) || support != floor) return null;
+            return floor.transform.InverseTransformPoint(point);
+        }
         public bool CanApproachLocally(GameObject go) { return LocalApproachDistance(go, Single.MaxValue) != Single.MaxValue; }
         public float LocalApproachDistance(GameObject go, float maximum)
         {

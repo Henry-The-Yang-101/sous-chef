@@ -364,6 +364,7 @@ namespace SousChef.Plugin.Control
                 control.interactions = new InteractionActions(control.navigation, control.Buttons, control.FinishInteraction);
                 control.tasks = NewTask(control, control.interactions);
                 control.tasks.Area = cook.Planner.Area;
+                control.tasks.Incoming = choice.Incoming;
                 if (choice.SharedBoard) control.tasks.SharedBoardOutput = choice.Portion;
                 if (choice.Exchange != null) control.tasks.ConfigureExchange(choice.Exchange);
                 control.lastWasTask = true;

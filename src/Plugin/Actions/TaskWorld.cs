@@ -160,7 +160,7 @@ namespace SousChef.Plugin.Actions
             return !(bool)inventory.Catalog["complete"] && navigation.SharesCurrentSupport(target)
                 ? 20000 + Vector3.Distance(chef.transform.position, target.transform.position) : Single.MaxValue;
         }
-        private TaskStep WalkTo(GameObject aim, Vector3 stance, bool alternatives = false, Func<bool> obsolete = null)
+        private TaskStep WalkTo(GameObject aim, Vector3 stance, bool alternatives = false, Func<bool> obsolete = null, Collider anchor = null)
         {
             bool started = false; float retry = 0, planningSince = -1;
             Vector3 offset = aim == null ? Vector3.zero : stance - aim.transform.position;
@@ -179,7 +179,9 @@ namespace SousChef.Plugin.Actions
                 // the route is certified. Track the receiving chef until the
                 // navigator takes over and pins the point to its native floor.
                 if (alternatives && aim == null) return true;
-                string error = navigation.StartPosition(chef, Run.Owner, aim, alternatives ? aim.transform.position + offset : stance, true);
+                var point = anchor != null ? anchor.transform.TransformPoint(stance) :
+                    alternatives ? aim.transform.position + offset : stance;
+                string error = navigation.StartPosition(chef, Run.Owner, aim, point, true);
                 started = error == null;
                 if (started || !alternatives) { planningSince = -1; return false; }
                 if (planningSince < 0) planningSince = Time.realtimeSinceStartup;

@@ -87,7 +87,11 @@ namespace SousChef.Plugin.Actions
             foreach (var station in new List<GameObject>(visits.Keys))
             {
                 if (station == null) { visits.Remove(station); continue; }
-                visits[station].Observe(station.transform.position, now, current.Contains(station), floor);
+                var track = visits[station];
+                bool reachableNow = current.Contains(station);
+                track.Observe(station.transform.position, now, reachableNow, floor);
+                if (reachableNow && observer != null && !track.LocalDock.HasValue)
+                    track.LocalDock = observer.LocalDock(station, floor);
             }
             ClearRoles();
             // Classify a station once per catalogue, not per candidate portion.
@@ -140,7 +144,12 @@ namespace SousChef.Plugin.Actions
                 here.LoadingSeconds(Now) < loadSeconds) return float.MaxValue;
             return Peer.NextArrival(counter);
         }
-        private float Now { get { return Math.Max(lastObservation, Peer.lastObservation); } }
+        internal float Now { get { return Math.Max(lastObservation, Peer?.lastObservation ?? 0); } }
+        internal Vector3? Dock(GameObject counter, Collider support)
+        {
+            return support != null && support == floor && counter != null &&
+                visits.TryGetValue(counter, out var track) ? track.LocalDock : null;
+        }
         internal float NextArrival(GameObject counter)
         {
             if (Peer == null || counter == null || !visits.TryGetValue(counter, out var track)) return float.MaxValue;

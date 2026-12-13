@@ -16,6 +16,7 @@ namespace SousChef.Plugin.Actions
         public bool Interrupts { get; set; }
         public bool SharedBoard;
         public KitchenExchange Exchange;
+        public DockPickup Incoming;
         public string Key { get { return Support != null ? "prep_" + Support.Id : Request.Assembly == null ? Request.Action : Request.Assembly.Order; } }
         public GameObject Target;
 
@@ -260,6 +261,11 @@ namespace SousChef.Plugin.Actions
                     float expiry;
                     DishExpiry(dish.Item, window, out expiry);
                     choices.Add(Duty("deliver_completed_dishes", dish.Source, 1, expiry));
+                }
+                if (dish == null)
+                {
+                    var incoming = IncomingMeal();
+                    if (incoming != null) choices.Add(incoming);
                 }
                 if (courier) return choices;
                 var extinguisher = ReachableFireTool();

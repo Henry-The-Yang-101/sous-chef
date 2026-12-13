@@ -18,6 +18,7 @@ internal static partial class Program
         ExchangeCounters();
         MovingExchange();
         DockWindows();
+        IncomingPlate();
         RemotePlating();
         ReturnWashedPlate();
         MovingWashStation();
@@ -812,6 +813,72 @@ internal static partial class Program
         Observe(18, 4, false, false);
         Check(area.Peer.NextArrival(counter) == float.MaxValue,
             "a missed stop cannot be rolled into a new arrival by the sender");
+    }
+
+    private static void IncomingPlate()
+    {
+        foreach (bool missed in new[] { false, true })
+        {
+            var w = new World();
+            var window = ServingKitchen(w);
+            window.transform.position = new Vector3(-2,0,0);
+            var counter = w.Delivery();
+            counter.Add(new Pickup());
+            counter.Add(new DynamicGridLocation { AccessGridManager = counter.Add(new QuadGridManager { Station = counter }) });
+            var dish = Dish(w);
+            var here = w.Chef.GroundCollider;
+            var remote = new GameObject("remote floor").Add(new BoxCollider());
+            var area = new KitchenAccess { Player = 2 };
+            area.Peer = new KitchenAccess { Player = 1, Peer = area };
+            w.Tasks.Area = area;
+            w.Tasks.Coordinated = true;
+            for (int n = 0; n < 12; n++) { w.Tick(.11f); w.Navigation.Available(w.Chef); }
+            area.Observe(w.Chef, w.Navigation, 1);
+            var dock = counter.transform.position;
+            void Away(float time)
+            {
+                counter.transform.position = new Vector3(70,0,0);
+                area.UpdateRoutes(here, new[] { window }, true, time);
+                area.Peer.UpdateRoutes(remote, new[] { w.Target, counter }, true, time);
+            }
+            void Return(float time)
+            {
+                counter.transform.position = dock;
+                area.UpdateRoutes(here, new[] { window, counter }, true, time);
+                area.Peer.UpdateRoutes(remote, new[] { w.Target }, true, time);
+            }
+            Away(5); Return(9); Away(13);
+            counter.GetComponent<ServerAttachStation>().Item = dish;
+            var orders = new List<AssemblyOrder>();
+            var jobs = new HashSet<string>();
+            Check(!w.Tasks.Choices(w.Chef, orders, jobs, false).Any(c => c.Incoming != null),
+                "a distant plate does not tie up the courier for the whole ride");
+            Away(16.7f);
+            w.Tasks.ReservedByOther = (_, item) => item == dish;
+            Check(!w.Tasks.Choices(w.Chef, orders, jobs, false).Any(c => c.Incoming != null),
+                "a plate reserved by its sender cannot trigger an early pickup");
+            w.Tasks.ReservedByOther = null;
+            var choice = w.Tasks.Choices(w.Chef, orders, jobs, false).Single(c => c.Incoming != null);
+            Check(choice.Target == counter && choice.Incoming.Plate == dish,
+                "the courier can meet the exact dish on the next observed cycle");
+            w.Tasks.Incoming = choice.Incoming;
+            StartDishTask(w);
+            w.Tick(); w.Tick();
+            Check(w.Tasks.Run.Phase == "meeting_moving_counter" && !w.Inputs.Contains(1) && !w.Skills.Run.Running,
+                "the forecast alone cannot issue a pickup");
+            if (missed)
+            {
+                Away(20);
+                for (int n = 0; n < 10; n++) w.Tick(.11f);
+                Check(w.Tasks.Run.Reason == "incoming_dish_changed" && !w.Inputs.Contains(1) &&
+                    w.Navigation.Action.State == "idle", "a missed dock releases the courier without claiming a delivery");
+            }
+            else
+            {
+                Return(17);
+                FinishDishTask(w, window, 1);
+            }
+        }
     }
 
     private static void ExchangeCounters()

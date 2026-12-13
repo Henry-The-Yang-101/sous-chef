@@ -10,6 +10,7 @@ namespace SousChef.Plugin.Actions
         private Collider floor;
         private bool sampled, visited, away;
         internal bool Travels { get; private set; }
+        internal Vector3? LocalDock { get; set; }
         private Vector3 position, velocity, stop, lastReachable;
         private float time, lastVisit, lastAccess, period, dwell;
 
@@ -51,6 +52,7 @@ namespace SousChef.Plugin.Actions
             // observation. Do not conflate it with a return to the first one.
             if (!visited || Vector3.Distance(point, stop) > .75f)
             {
+                LocalDock = null;
                 stop = point;
                 period = dwell = 0;
             }

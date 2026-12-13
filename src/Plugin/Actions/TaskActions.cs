@@ -169,6 +169,7 @@ namespace SousChef.Plugin.Actions
                     {
                         plan.Dispose(); plan = null;
                         if (exchange != null && completed == 0) Finish("blocked", "exchange_changed");
+                        else if (Incoming != null && completed == 0) Finish("blocked", "incoming_dish_changed");
                         else if (pendingDeliveries.Count == 0) Finish("succeeded", "task_complete");
                         else { Run.Advance("waiting_for_transport_delivery"); Wait("waiting_for_transport_delivery"); }
                         return;

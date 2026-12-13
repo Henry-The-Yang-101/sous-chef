@@ -5,8 +5,59 @@ using UnityEngine;
 
 namespace SousChef.Plugin.Actions
 {
+    internal sealed class DockPickup
+    {
+        public GameObject Counter, Plate, Window;
+        public Collider Floor;
+        public Vector3 Local;
+        public float Deadline;
+    }
+
     internal sealed partial class TaskActions
     {
+        internal DockPickup Incoming { get; set; }
+
+        // Start clearing hands and walking just before a finished meal docks.
+        // A forecast can justify walking on our own floor only. The pickup
+        // still requires a fresh route and the normal native identity checks.
+        private KitchenChoice IncomingMeal()
+        {
+            if (Area == null || !Area.HasWindow || !Area.Divided) return null;
+            KitchenChoice best = null;
+            foreach (var entry in inventory.Items)
+            {
+                var counter = entry.Holder;
+                if (counter == null || entry.InUse || entry.Item.GetComponent<ServerPlate>() == null ||
+                    Foreign(counter) || Foreign(entry.Item) || Area.OwnSide(counter)) continue;
+                var floor = chef.GroundCollider;
+                var local = Area.Dock(counter, floor);
+                if (!local.HasValue) continue;
+                float arrival = Area.NextArrival(counter);
+                float walk = Vector3.Distance(chef.transform.position, floor.transform.TransformPoint(local.Value)) /
+                    Math.Max(.1f, chef.Movement.RunSpeed);
+                float lead = walk + (ActionObservations.Held(chef) == null ? .5f : 2);
+                if (arrival > Math.Min(4, lead)) continue;
+                var window = ServingWindow(entry.Item, out float expiry);
+                if (window == null || arrival >= expiry) continue;
+                var job = Duty("deliver_completed_dishes", counter, 1, expiry);
+                job.Offer.Reason = "meet_incoming_dish";
+                job.Offer.Remaining = Math.Max(lead, arrival) + 1;
+                job.Offer.Slack = expiry - job.Offer.Remaining;
+                job.Offer.Feasible = job.Offer.Slack >= 0;
+                job.Incoming = new DockPickup { Counter = counter, Plate = entry.Item, Window = window,
+                    Floor = floor, Local = local.Value, Deadline = Area.Now + arrival + 2 };
+                if (job.Offer.PreferTo(best?.Offer)) best = job;
+            }
+            return best;
+        }
+
+        private bool MissedPickup()
+        {
+            return Incoming.Floor == null || chef.GroundCollider != Incoming.Floor || Area.Now > Incoming.Deadline ||
+                Incoming.Counter == null || Incoming.Plate == null || ActionObservations.Occupant(Incoming.Counter) != Incoming.Plate ||
+                Foreign(Incoming.Counter) || Foreign(Incoming.Plate) || !DishReady(Incoming.Plate, Incoming.Window);
+        }
+
         partial void RegisterDishDelivery() { Register("deliver_completed_dishes", DishDeliveryAvailable, DeliverCompletedDishes); }
 
         // A moving support can invalidate the broad route catalogue every
@@ -79,6 +130,7 @@ namespace SousChef.Plugin.Actions
             foreach (LogisticsItem item in inventory.Items)
             {
                 if (item.Supply || item.InUse || item.Item.GetComponent<ServerPlate>() == null || !Obtainable(item, "move_item", Coordinated)) continue;
+                if (item.Holder != null && Area?.Travels(item.Holder) == true && item.Distance == Single.MaxValue) continue;
                 float candidate;
                 GameObject window = ServingWindow(item.Item, out candidate);
                 if (window == null) continue;
@@ -138,10 +190,25 @@ namespace SousChef.Plugin.Actions
 
         private IEnumerable<TaskStep> DeliverCompletedDishes()
         {
+            if (Incoming != null)
+            {
+                var approach = WalkTo(Incoming.Counter, Incoming.Local, anchor: Incoming.Floor,
+                    obsolete: () => MissedPickup() || Area.OwnSide(Incoming.Counter));
+                approach.Phase = "meeting_moving_counter";
+                approach.Target = Incoming.Counter;
+                approach.EmptyHands = true;
+                approach.FreeHands = held => FreeHandsForDish(held, Incoming.Counter);
+                yield return approach;
+            }
             while (MoreRequested)
             {
                 LogisticsItem dish = null; GameObject destination = null;
-                yield return Until("waiting_for_plated_dish", delegate { dish = PlatedDish(out destination); return dish != null; });
+                yield return Until("waiting_for_plated_dish", delegate {
+                    dish = PlatedDish(out destination);
+                    return dish != null || Incoming != null && MissedPickup();
+                });
+                if (dish == null) yield break;
+                Incoming = null;
                 GameObject item = dish.Item;
                 if (!System.Object.ReferenceEquals(ActionObservations.Held(chef), item))
                 {
